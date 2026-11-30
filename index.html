@@ -7268,7 +7268,7 @@ function _renderPorInsumo(insumoQuery, desde, hasta) {
   const fmtQ  = (n, u) => { const s = parseFloat((n||0).toFixed(3)); return `${s.toLocaleString('es-AR')} ${u}`; };
 
   const resultados = [];
-  recetas.forEach(rec => {
+  recetas.filter(rec => (rec.tipo || 'venta') !== 'fabricacion').forEach(rec => {
     const consumo = _consumoTeoricoReceta(rec.id, 1);
     let cantPorUnidad = 0, unidadIng = '', nombreIng = '';
 
