@@ -7267,24 +7267,17 @@ function _renderPorInsumo(insumoQuery, desde, hasta) {
   const qNorm = norm(insumoQuery);
   const fmtQ  = (n, u) => { const s = parseFloat((n||0).toFixed(3)); return `${s.toLocaleString('es-AR')} ${u}`; };
 
-  const _resolveIngNombre = key => {
-    if (!key) return '';
-    if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(key)) return insumos.find(i => i.id === key)?.nombre || key;
-    return key;
-  };
-
   const resultados = [];
   recetas.forEach(rec => {
     const consumo = _consumoTeoricoReceta(rec.id, 1);
     let cantPorUnidad = 0, unidadIng = '', nombreIng = '';
 
-    for (const [key, val] of consumo.entries()) {
-      const kNom = norm(_resolveIngNombre(key));
+    for (const val of consumo.values()) {
+      const kNom = norm(val.nombre || '');
       if (kNom && (kNom.includes(qNorm) || (qNorm.length >= 3 && qNorm.includes(kNom) && kNom.length >= 3))) {
-        cantPorUnidad += val.qty || 0;
+        cantPorUnidad += val.cantidad || 0;
         unidadIng = val.unidad || unidadIng;
-        nombreIng = _resolveIngNombre(key);
-        // seguir sumando por si aparece más de una vez con distinta key pero mismo insumo
+        nombreIng = val.nombre || nombreIng;
       }
     }
 
