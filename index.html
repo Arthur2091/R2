@@ -7265,18 +7265,30 @@ function _renderPorInsumo(insumoQuery, desde, hasta) {
   const qNorm = norm(insumoQuery);
   const fmtQ  = (n, u) => { const s = parseFloat((n||0).toFixed(3)); return `${s.toLocaleString('es-AR')} ${u}`; };
 
+  const _resolveIngNombre = key => {
+    if (!key) return '';
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(key)) return insumos.find(i => i.id === key)?.nombre || key;
+    return key;
+  };
+
   const resultados = [];
   recetas.forEach(rec => {
-    const ings = (rec.ingredientes || rec.items || []).filter(ig => !ig.recetaId);
-    const ingMatch = ings.find(ig => {
-      const igNom = norm(ig.insumo || ig.nombre || '');
-      return igNom && (igNom.includes(qNorm) || (qNorm.length >= 3 && qNorm.includes(igNom) && igNom.length >= 3));
-    });
-    if (!ingMatch) return;
+    const consumo = _consumoTeoricoReceta(rec.id, 1);
+    let cantPorUnidad = 0, unidadIng = '', nombreIng = '';
 
-    const rinde        = Number(rec.rinde) || 1;
-    const cantPorUnidad = (Number(ingMatch.cantidad) || 0) / rinde;
-    const unidadIng    = ingMatch.unidad || '';
+    for (const [key, val] of consumo.entries()) {
+      const kNom = norm(_resolveIngNombre(key));
+      if (kNom && (kNom.includes(qNorm) || (qNorm.length >= 3 && qNorm.includes(kNom) && kNom.length >= 3))) {
+        cantPorUnidad += val.qty || 0;
+        unidadIng = val.unidad || unidadIng;
+        nombreIng = _resolveIngNombre(key);
+        // seguir sumando por si aparece más de una vez con distinta key pero mismo insumo
+      }
+    }
+
+    if (!cantPorUnidad) return;
+
+    const rinde = Number(rec.rinde) || 1;
 
     const aliases    = _ventaAliases(rec.id);
     const targets    = aliases.length ? aliases.map(a => norm(a)) : null;
@@ -7295,7 +7307,7 @@ function _renderPorInsumo(insumoQuery, desde, hasta) {
     const unidadesVendidas = vFilt.reduce((s, v) => s + (Number(v.unidades) || 0), 0);
     const insumoUsado      = unidadesVendidas * cantPorUnidad;
 
-    resultados.push({ rec, ingMatch, cantPorUnidad, unidadIng, rinde, unidadesVendidas, insumoUsado });
+    resultados.push({ rec, cantPorUnidad, unidadIng, nombreIng, rinde, unidadesVendidas, insumoUsado });
   });
 
   resultados.sort((a, b) => b.unidadesVendidas - a.unidadesVendidas || a.rec.nombre.localeCompare(b.rec.nombre, 'es'));
@@ -7314,7 +7326,7 @@ function _renderPorInsumo(insumoQuery, desde, hasta) {
       return `<tr style="border-bottom:1px solid var(--border);${sinVentas ? 'opacity:.45' : ''}">
         <td style="padding:8px 12px;font-weight:600;font-size:13px">${r.rec.nombre}</td>
         <td style="padding:8px 12px;text-align:right;font-family:var(--mono);font-size:13px">${sinVentas ? '—' : r.unidadesVendidas.toLocaleString('es-AR')}</td>
-        <td style="padding:8px 12px;text-align:right;font-family:var(--mono);font-size:12px;color:var(--ink2)">${fmtQ(Number(r.ingMatch.cantidad)||0, r.unidadIng)} / ${r.rinde} u</td>
+        <td style="padding:8px 12px;text-align:right;font-family:var(--mono);font-size:12px;color:var(--ink2)">${fmtQ(r.cantPorUnidad, r.unidadIng)} / u</td>
         <td style="padding:8px 12px;text-align:right;font-weight:600;font-family:var(--mono);font-size:13px;color:${r.insumoUsado > 0 ? 'var(--accent)' : 'var(--ink3)'}">${sinVentas ? '—' : fmtQ(r.insumoUsado, r.unidadIng)}</td>
       </tr>`;
     }).join('');
