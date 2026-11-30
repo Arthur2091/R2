@@ -7237,7 +7237,9 @@ function _renderPorInsumo(insumoQuery, desde, hasta) {
 
   const todosInsumosNombres = [...new Set([
     ...insumos.map(i => i.nombre),
-    ...recetas.flatMap(r => (r.ingredientes||[]).filter(ig => !ig.recetaId).map(ig => ig.insumo||ig.nombre||''))
+    ...recetas.flatMap(r => (r.ingredientes || []).filter(ig => !ig.recetaId).map(ig =>
+      ig.insumoId ? (insumos.find(i => i.id === ig.insumoId)?.nombre || '') : (ig.nombreOriginal || ig.insumo || ig.nombre || '')
+    ))
   ].filter(Boolean))].sort((a,b) => a.localeCompare(b,'es'));
 
   const filtroHtml = `
