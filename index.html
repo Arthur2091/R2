@@ -6662,6 +6662,7 @@ function renderProductos() {
     <div style="display:flex;gap:4px;background:var(--surface2);border-radius:10px;padding:4px;margin-bottom:1.25rem;width:fit-content">
       <button id="prodTabResumen" onclick="renderProductos()" style="padding:7px 18px;border-radius:7px;border:none;font:600 13px var(--font);cursor:pointer;background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)">Resumen</button>
       <button id="prodTabDecisiones" onclick="_renderDecisiones()" style="padding:7px 18px;border-radius:7px;border:none;font:600 13px var(--font);cursor:pointer;background:transparent;color:var(--ink2)">📊 Decisiones</button>
+      <button id="prodTabPorInsumo" onclick="_renderPorInsumo()" style="padding:7px 18px;border-radius:7px;border:none;font:600 13px var(--font);cursor:pointer;background:transparent;color:var(--ink2)">🧮 Por insumo</button>
     </div>`;
 
   screen.innerHTML = tabBar + `
@@ -6940,6 +6941,7 @@ function _renderDecisiones(desde, hasta) {
     <div style="display:flex;gap:4px;background:var(--surface2);border-radius:10px;padding:4px;margin-bottom:1.25rem;width:fit-content">
       <button onclick="renderProductos()" style="padding:7px 18px;border-radius:7px;border:none;font:600 13px var(--font);cursor:pointer;background:transparent;color:var(--ink2)">Resumen</button>
       <button style="padding:7px 18px;border-radius:7px;border:none;font:600 13px var(--font);cursor:pointer;background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)">📊 Decisiones</button>
+      <button onclick="_renderPorInsumo()" style="padding:7px 18px;border-radius:7px;border:none;font:600 13px var(--font);cursor:pointer;background:transparent;color:var(--ink2)">🧮 Por insumo</button>
     </div>
     <div style="display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:.75rem 1rem;margin-bottom:1.25rem">
       <span style="font-size:.85rem;font-weight:600;color:var(--ink2)">Período:</span>
@@ -7216,6 +7218,136 @@ function _renderDecisiones(desde, hasta) {
       ${sec('rent','Rentabilidad por producto','💰','#065F46', rentHtml)}
       ${sec('rubros','Comparación de rubros','📊','var(--ink)', rubrosHtml2)}
     </div>`;
+}
+
+function _renderPorInsumo(insumoQuery, desde, hasta) {
+  const screen = document.getElementById('productosScreen');
+  const todasFechas = ventas.map(v => v.fecha||'').filter(Boolean).sort();
+  const fechaMin = todasFechas[0] || '';
+  const fechaMax = todasFechas[todasFechas.length - 1] || '';
+  if (!desde) desde = fechaMax ? fechaMax.slice(0,7) + '-01' : '';
+  if (!hasta)  hasta  = fechaMax || '';
+
+  const tabBar = `
+    <div style="display:flex;gap:4px;background:var(--surface2);border-radius:10px;padding:4px;margin-bottom:1.25rem;width:fit-content">
+      <button onclick="renderProductos()" style="padding:7px 18px;border-radius:7px;border:none;font:600 13px var(--font);cursor:pointer;background:transparent;color:var(--ink2)">Resumen</button>
+      <button onclick="_renderDecisiones()" style="padding:7px 18px;border-radius:7px;border:none;font:600 13px var(--font);cursor:pointer;background:transparent;color:var(--ink2)">📊 Decisiones</button>
+      <button style="padding:7px 18px;border-radius:7px;border:none;font:600 13px var(--font);cursor:pointer;background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)">🧮 Por insumo</button>
+    </div>`;
+
+  const todosInsumosNombres = [...new Set([
+    ...insumos.map(i => i.nombre),
+    ...recetas.flatMap(r => (r.ingredientes||[]).filter(ig => !ig.recetaId).map(ig => ig.insumo||ig.nombre||''))
+  ].filter(Boolean))].sort((a,b) => a.localeCompare(b,'es'));
+
+  const filtroHtml = `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:.75rem 1rem;margin-bottom:1.25rem;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">
+      <datalist id="dlistInsumosPi">${todosInsumosNombres.map(n => `<option value="${n.replace(/"/g,'&quot;')}">`).join('')}</datalist>
+      <span style="font-size:.85rem;font-weight:600;color:var(--ink2)">Insumo:</span>
+      <input id="piInsumo" list="dlistInsumosPi" value="${(insumoQuery||'').replace(/"/g,'&quot;')}"
+        placeholder="ej. supremas, harina…"
+        style="flex:1;min-width:180px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;font:13px var(--font);color:var(--ink)">
+      <input type="date" id="piDesde" value="${desde}" min="${fechaMin}" max="${fechaMax}"
+        style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;font:13px var(--font)">
+      <span style="color:var(--ink3)">→</span>
+      <input type="date" id="piHasta" value="${hasta}" min="${fechaMin}" max="${fechaMax}"
+        style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;font:13px var(--font)">
+      <button onclick="_aplicarPorInsumo()" class="btn btn-primary" style="padding:6px 16px;font-size:13px">Buscar</button>
+    </div>`;
+
+  if (!insumoQuery) {
+    screen.innerHTML = tabBar + filtroHtml +
+      `<p style="color:var(--ink3);padding:16px 0">Ingresá el nombre de un insumo para ver en qué productos se usa y cuánto se consumió en el período.</p>`;
+    return;
+  }
+
+  const norm = s => (s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
+  const qNorm = norm(insumoQuery);
+  const fmtQ  = (n, u) => { const s = parseFloat((n||0).toFixed(3)); return `${s.toLocaleString('es-AR')} ${u}`; };
+
+  const resultados = [];
+  recetas.forEach(rec => {
+    const ings = (rec.ingredientes || rec.items || []).filter(ig => !ig.recetaId);
+    const ingMatch = ings.find(ig => {
+      const igNom = norm(ig.insumo || ig.nombre || '');
+      return igNom && (igNom.includes(qNorm) || (qNorm.length >= 3 && qNorm.includes(igNom) && igNom.length >= 3));
+    });
+    if (!ingMatch) return;
+
+    const rinde        = Number(rec.rinde) || 1;
+    const cantPorUnidad = (Number(ingMatch.cantidad) || 0) / rinde;
+    const unidadIng    = ingMatch.unidad || '';
+
+    const aliases    = _ventaAliases(rec.id);
+    const targets    = aliases.length ? aliases.map(a => norm(a)) : null;
+    const autoTarget = norm(rec.nombre);
+
+    const vFilt = ventas.filter(v => {
+      const f = v.fecha || '';
+      if (f < desde || f > hasta) return false;
+      const nom = norm(v.producto);
+      if (!nom) return false;
+      return targets
+        ? targets.includes(nom)
+        : (nom === autoTarget || (nom.length >= 4 && (nom.includes(autoTarget) || autoTarget.includes(nom))));
+    });
+
+    const unidadesVendidas = vFilt.reduce((s, v) => s + (Number(v.unidades) || 0), 0);
+    const insumoUsado      = unidadesVendidas * cantPorUnidad;
+
+    resultados.push({ rec, ingMatch, cantPorUnidad, unidadIng, rinde, unidadesVendidas, insumoUsado });
+  });
+
+  resultados.sort((a, b) => b.unidadesVendidas - a.unidadesVendidas || a.rec.nombre.localeCompare(b.rec.nombre, 'es'));
+
+  const unidadesSet  = [...new Set(resultados.map(r => r.unidadIng).filter(Boolean))];
+  const mismaUnidad  = unidadesSet.length === 1;
+  const totalVendidas = resultados.reduce((s, r) => s + r.unidadesVendidas, 0);
+  const totalInsumo  = resultados.reduce((s, r) => s + r.insumoUsado, 0);
+
+  let contenido;
+  if (!resultados.length) {
+    contenido = `<p style="color:var(--ink3);padding:16px 0">No se encontró el insumo "<strong>${insumoQuery}</strong>" en ninguna receta.</p>`;
+  } else {
+    const filas = resultados.map(r => {
+      const sinVentas = r.unidadesVendidas === 0;
+      return `<tr style="border-bottom:1px solid var(--border);${sinVentas ? 'opacity:.45' : ''}">
+        <td style="padding:8px 12px;font-weight:600;font-size:13px">${r.rec.nombre}</td>
+        <td style="padding:8px 12px;text-align:right;font-family:var(--mono);font-size:13px">${sinVentas ? '—' : r.unidadesVendidas.toLocaleString('es-AR')}</td>
+        <td style="padding:8px 12px;text-align:right;font-family:var(--mono);font-size:12px;color:var(--ink2)">${fmtQ(Number(r.ingMatch.cantidad)||0, r.unidadIng)} / ${r.rinde} u</td>
+        <td style="padding:8px 12px;text-align:right;font-weight:600;font-family:var(--mono);font-size:13px;color:${r.insumoUsado > 0 ? 'var(--accent)' : 'var(--ink3)'}">${sinVentas ? '—' : fmtQ(r.insumoUsado, r.unidadIng)}</td>
+      </tr>`;
+    }).join('');
+
+    const totalRow = `<tr style="font-weight:700;background:var(--surface2)">
+      <td style="padding:8px 12px;font-size:13px">Total (${resultados.length} receta${resultados.length !== 1 ? 's' : ''})</td>
+      <td style="padding:8px 12px;text-align:right;font-family:var(--mono)">${totalVendidas.toLocaleString('es-AR')}</td>
+      <td style="padding:8px 12px"></td>
+      <td style="padding:8px 12px;text-align:right;font-family:var(--mono)">${mismaUnidad ? fmtQ(totalInsumo, unidadesSet[0]) : '—'}</td>
+    </tr>`;
+
+    contenido = `
+      <div style="margin-bottom:.6rem;font-size:.82rem;color:var(--ink2)">${resultados.length} receta${resultados.length !== 1 ? 's' : ''} con "<strong>${insumoQuery}</strong>"</div>
+      <div style="overflow-x:auto">
+      <table style="border-collapse:collapse;width:100%">
+        <thead><tr style="background:var(--surface2)">
+          <th style="padding:8px 12px;text-align:left;font-size:12px;font-weight:700;color:var(--ink2)">Producto</th>
+          <th style="padding:8px 12px;text-align:right;font-size:12px;font-weight:700;color:var(--ink2)">Vendidas</th>
+          <th style="padding:8px 12px;text-align:right;font-size:12px;font-weight:700;color:var(--ink2)">Cant. por unidad</th>
+          <th style="padding:8px 12px;text-align:right;font-size:12px;font-weight:700;color:var(--ink2)">Insumo usado</th>
+        </tr></thead>
+        <tbody>${filas}${totalRow}</tbody>
+      </table></div>`;
+  }
+
+  screen.innerHTML = tabBar + filtroHtml + contenido;
+}
+
+function _aplicarPorInsumo() {
+  const q     = (document.getElementById('piInsumo')?.value || '').trim();
+  const desde = document.getElementById('piDesde')?.value || '';
+  const hasta = document.getElementById('piHasta')?.value || '';
+  _renderPorInsumo(q, desde, hasta);
 }
 
 const _GASTOS_FIJOS_CAT_ORDER = ['Servicios','Alquiler','Impuestos','Sindicato','Seguros y profesional','Otros'];
