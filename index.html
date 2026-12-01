@@ -13605,9 +13605,9 @@ function _bpiRender() {
   const _norm = s => (s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,' ').trim();
   const qn = _norm(q);
 
-  const ingContiene = ing => {
-    const nombreIng = _norm(ing.nombreOriginal || ing.insumo || ing.nombre || '');
-    if (nombreIng.includes(qn)) return true;
+  const ingMatchNombre = ing => {
+    const nombre = _norm(ing.nombreOriginal || ing.insumo || ing.nombre || '');
+    if (nombre.includes(qn)) return true;
     if (ing.insumoId) {
       const ins = insumos.find(i => i.id === ing.insumoId);
       if (ins && _norm(ins.nombre).includes(qn)) return true;
@@ -13615,29 +13615,56 @@ function _bpiRender() {
     return false;
   };
 
-  const encontradas = recetas.filter(r => (r.ingredientes || []).some(ingContiene));
+  // Recorre árbol de sub-recetas recursivamente
+  const arbolContiene = (recetaId, visited = new Set()) => {
+    if (visited.has(recetaId)) return false;
+    visited.add(recetaId);
+    const r = recetas.find(x => x.id === recetaId);
+    if (!r) return false;
+    return (r.ingredientes || []).some(ing =>
+      ingMatchNombre(ing) || (ing.recetaId && arbolContiene(ing.recetaId, visited))
+    );
+  };
+
+  const recetaContiene = r =>
+    (r.ingredientes || []).some(ing =>
+      ingMatchNombre(ing) || (ing.recetaId && arbolContiene(ing.recetaId, new Set([r.id])))
+    );
+
+  const encontradas = recetas.filter(recetaContiene);
 
   if (!encontradas.length) {
     res.innerHTML = `<p style="color:var(--ink3);padding:8px 0">Ninguna receta contiene "<strong>${q}</strong>".</p>`;
     return;
   }
 
-  const filas = encontradas.map(r => {
-    const tipo  = (r.tipo || 'venta') === 'fabricacion' ? '🏭 Fabricación' : '🛒 Venta';
-    const ings  = (r.ingredientes || []).filter(ingContiene);
-    const detalle = ings.map(ing => {
+  // Recolecta todos los insumos que matchean en el árbol (para mostrar en detalle)
+  const recolectarMatches = (recetaId, visited = new Set()) => {
+    if (visited.has(recetaId)) return [];
+    visited.add(recetaId);
+    const r = recetas.find(x => x.id === recetaId);
+    if (!r) return [];
+    const directos = (r.ingredientes || []).filter(ingMatchNombre).map(ing => {
       const ins = ing.insumoId ? insumos.find(i => i.id === ing.insumoId) : null;
-      const nombre = ins?.nombre || ing.nombreOriginal || ing.nombre || '—';
-      return `<span style="font-size:.78rem;color:var(--ink2)">${nombre}${ing.cantidad ? ` · ${ing.cantidad} ${ing.unidad||''}` : ''}</span>`;
-    }).join('<span style="color:var(--ink3);margin:0 4px">·</span>');
+      return ins?.nombre || ing.nombreOriginal || ing.nombre || '—';
+    });
+    const deSubR = (r.ingredientes || []).filter(ing => ing.recetaId)
+      .flatMap(ing => recolectarMatches(ing.recetaId, visited));
+    return [...new Set([...directos, ...deSubR])];
+  };
+
+  const filas = encontradas.map(r => {
+    const tipo    = (r.tipo || 'venta') === 'fabricacion' ? '🏭' : '🛒';
+    const matches = recolectarMatches(r.id);
+    const detalle = matches.map(n => `<span style="font-size:.78rem;color:var(--ink2)">${n}</span>`)
+      .join('<span style="color:var(--ink3);margin:0 4px">·</span>');
 
     return `<div style="display:flex;align-items:center;gap:.75rem;padding:.6rem 1rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);cursor:pointer"
         onclick="document.getElementById('modalBPI').remove();openEditReceta('${r.id}')">
       <div style="flex:1;min-width:0">
-        <div style="font-weight:600;font-size:.9rem">${r.nombre}</div>
+        <div style="font-weight:600;font-size:.9rem">${tipo} ${r.nombre}</div>
         <div style="margin-top:.15rem">${detalle}</div>
       </div>
-      <span style="font-size:.75rem;color:var(--ink3);white-space:nowrap">${tipo}</span>
       <span style="color:var(--ink3);font-size:.85rem">›</span>
     </div>`;
   }).join('');
