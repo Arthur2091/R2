@@ -1993,6 +1993,7 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
   </div>
   <div class="toolbar">
     <input id="searchRecetas" class="search-input" type="text" placeholder="Buscar receta…" oninput="renderRecetas()">
+    <button class="btn btn-outline" onclick="_abrirBuscarPorInsumo()">🔍 Por insumo</button>
     <button class="btn btn-outline" onclick="document.getElementById('inputInsumosXls').click()">Importar insumos del Excel</button>
     <input type="file" id="inputInsumosXls" accept=".xlsx,.xls" style="display:none" onchange="importarInsumosExcel(this)">
     <button class="btn btn-outline" onclick="document.getElementById('inputExcelRecetas').click()">Importar recetas</button>
@@ -13575,6 +13576,74 @@ function _irvCrear() {
   document.getElementById('modalIRV')?.remove();
   toast(`${checks.length} receta${checks.length !== 1 ? 's' : ''} creada${checks.length !== 1 ? 's' : ''}`, 'success');
   _setRecetaTipo('venta');
+}
+
+function _abrirBuscarPorInsumo() {
+  document.body.insertAdjacentHTML('beforeend', `
+    <div id="modalBPI" class="overlay open" style="display:flex" onclick="if(event.target===this)this.remove()">
+      <div class="modal" style="max-width:560px;max-height:88vh;display:flex;flex-direction:column">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+          <h2 style="margin:0">Buscar por insumo</h2>
+          <button class="btn btn-outline btn-sm" onclick="document.getElementById('modalBPI').remove()">✕</button>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:1rem">
+          <input id="bpiInput" class="search-input" style="flex:1" placeholder="ej. jamón, harina, queso…"
+            oninput="_bpiRender()" autofocus>
+        </div>
+        <div id="bpiResultados" style="overflow-y:auto;flex:1"></div>
+      </div>
+    </div>`);
+  document.getElementById('bpiInput')?.focus();
+}
+
+function _bpiRender() {
+  const q   = (document.getElementById('bpiInput')?.value || '').trim().toLowerCase();
+  const res = document.getElementById('bpiResultados');
+  if (!res) return;
+  if (!q) { res.innerHTML = '<p style="color:var(--ink3);padding:8px 0">Escribí un insumo para buscar.</p>'; return; }
+
+  const _norm = s => (s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,' ').trim();
+  const qn = _norm(q);
+
+  const ingContiene = ing => {
+    const nombreIng = _norm(ing.nombreOriginal || ing.insumo || ing.nombre || '');
+    if (nombreIng.includes(qn)) return true;
+    if (ing.insumoId) {
+      const ins = insumos.find(i => i.id === ing.insumoId);
+      if (ins && _norm(ins.nombre).includes(qn)) return true;
+    }
+    return false;
+  };
+
+  const encontradas = recetas.filter(r => (r.ingredientes || []).some(ingContiene));
+
+  if (!encontradas.length) {
+    res.innerHTML = `<p style="color:var(--ink3);padding:8px 0">Ninguna receta contiene "<strong>${q}</strong>".</p>`;
+    return;
+  }
+
+  const filas = encontradas.map(r => {
+    const tipo  = (r.tipo || 'venta') === 'fabricacion' ? '🏭 Fabricación' : '🛒 Venta';
+    const ings  = (r.ingredientes || []).filter(ingContiene);
+    const detalle = ings.map(ing => {
+      const ins = ing.insumoId ? insumos.find(i => i.id === ing.insumoId) : null;
+      const nombre = ins?.nombre || ing.nombreOriginal || ing.nombre || '—';
+      return `<span style="font-size:.78rem;color:var(--ink2)">${nombre}${ing.cantidad ? ` · ${ing.cantidad} ${ing.unidad||''}` : ''}</span>`;
+    }).join('<span style="color:var(--ink3);margin:0 4px">·</span>');
+
+    return `<div style="display:flex;align-items:center;gap:.75rem;padding:.6rem 1rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);cursor:pointer"
+        onclick="document.getElementById('modalBPI').remove();openEditReceta('${r.id}')">
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:600;font-size:.9rem">${r.nombre}</div>
+        <div style="margin-top:.15rem">${detalle}</div>
+      </div>
+      <span style="font-size:.75rem;color:var(--ink3);white-space:nowrap">${tipo}</span>
+      <span style="color:var(--ink3);font-size:.85rem">›</span>
+    </div>`;
+  }).join('');
+
+  res.innerHTML = `<div style="font-size:.82rem;color:var(--ink2);margin-bottom:.75rem">${encontradas.length} receta${encontradas.length!==1?'s':''} con "<strong>${q}</strong>"</div>
+    <div style="display:flex;flex-direction:column;gap:.4rem">${filas}</div>`;
 }
 
 
