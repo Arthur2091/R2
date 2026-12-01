@@ -7324,10 +7324,14 @@ function _renderPorInsumo(insumoQuery, desde, hasta) {
     }
   });
 
-  const unidadesSet  = [...new Set(resultadosFinal.map(r => r.unidadIng).filter(Boolean))];
-  const mismaUnidad  = unidadesSet.length === 1;
   const totalVendidas = resultadosFinal.reduce((s, r) => s + r.unidadesVendidas, 0);
-  const totalInsumo  = resultadosFinal.reduce((s, r) => s + r.insumoUsado, 0);
+  const totalesPorUnidad = {};
+  resultadosFinal.forEach(r => {
+    const u = r.unidadIng || '?';
+    totalesPorUnidad[u] = (totalesPorUnidad[u] || 0) + r.insumoUsado;
+  });
+  const totalInsumoStr = Object.entries(totalesPorUnidad)
+    .map(([u, v]) => fmtQ(v, u)).join(' + ');
 
   let contenido;
   if (!resultadosFinal.length) {
@@ -7344,7 +7348,7 @@ function _renderPorInsumo(insumoQuery, desde, hasta) {
       <td style="padding:8px 12px;font-size:13px">Total (${resultadosFinal.length} receta${resultadosFinal.length !== 1 ? 's' : ''})</td>
       <td style="padding:8px 12px;text-align:right;font-family:var(--mono)">${totalVendidas.toLocaleString('es-AR')}</td>
       <td style="padding:8px 12px"></td>
-      <td style="padding:8px 12px;text-align:right;font-family:var(--mono)">${mismaUnidad ? fmtQ(totalInsumo, unidadesSet[0]) : '—'}</td>
+      <td style="padding:8px 12px;text-align:right;font-family:var(--mono)">${totalInsumoStr}</td>
     </tr>`;
 
     contenido = `
