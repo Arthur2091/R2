@@ -7271,11 +7271,20 @@ function _renderPorInsumo(insumoQuery, desde, hasta) {
 
   const norm2 = s => (s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
 
+  // Recetas de venta + fabricaciones que no tienen receta de venta equivalente
+  const ventaNames = new Set(
+    recetas.filter(r => (r.tipo || 'venta') !== 'fabricacion').map(r => norm2(r.nombre))
+  );
+  const recetasParaBuscar = [
+    ...recetas.filter(r => (r.tipo || 'venta') !== 'fabricacion'),
+    ...recetas.filter(r => r.tipo === 'fabricacion' && !ventaNames.has(norm2(r.nombre)))
+  ];
+
   const resultados = [];
-  recetas.filter(rec => (rec.tipo || 'venta') !== 'fabricacion').forEach(rec => {
-    // Intentar con la receta de venta; si no tiene insumos, buscar fab con mismo nombre
+  recetasParaBuscar.forEach(rec => {
+    // Si es venta vacía, buscar fab con mismo nombre para los insumos
     let consumo = _consumoTeoricoReceta(rec.id, 1);
-    if (!consumo.size) {
+    if (!consumo.size && (rec.tipo || 'venta') !== 'fabricacion') {
       const fab = recetas.find(r => r.tipo === 'fabricacion' && norm2(r.nombre) === norm2(rec.nombre));
       if (fab) consumo = _consumoTeoricoReceta(fab.id, 1);
     }
