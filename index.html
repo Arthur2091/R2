@@ -7273,12 +7273,7 @@ function _renderPorInsumo(insumoQuery, desde, hasta) {
 
   const resultados = [];
   recetas.filter(rec => (rec.tipo || 'venta') !== 'fabricacion').forEach(rec => {
-    // Si la receta de venta está vacía, buscar fab con mismo nombre para los insumos
-    let consumo = _consumoTeoricoReceta(rec.id, 1);
-    if (!consumo.size) {
-      const fab = recetas.find(r => r.tipo === 'fabricacion' && norm2(r.nombre) === norm2(rec.nombre));
-      if (fab) consumo = _consumoTeoricoReceta(fab.id, 1);
-    }
+    const consumo = _consumoTeoricoReceta(rec.id, 1);
     let cantPorUnidad = 0, unidadIng = '', nombreIng = '';
 
     for (const val of consumo.values()) {
