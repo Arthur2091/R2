@@ -1999,6 +1999,7 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
     <input type="file" id="inputExcelRecetas" accept=".xlsx,.xls" style="display:none" onchange="_impArrancar(this)">
     <button class="btn btn-outline" onclick="document.getElementById('inputDescExcel').click()">Importar descartables</button>
     <input type="file" id="inputDescExcel" accept=".xlsx,.xls" style="display:none" onchange="importarDescartablesExcel(this)">
+    <button class="btn btn-outline" onclick="_importarRecetasDesdeVentas()">Desde ventas</button>
     <button class="btn btn-primary" onclick="openNuevaReceta()">+ Receta</button>
     <button id="btnSeleccionarRecetas" class="btn btn-outline" onclick="_toggleModoSeleccion()">Seleccionar</button>
     <button class="btn btn-outline" onclick="openConfigCostos()" style="margin-left:auto">⚙ Costos globales</button>
@@ -13503,6 +13504,77 @@ function _seleccionarVenta(recetaId, producto) {
   toast('"' + producto + '" vinculado', 'success');
   _reRenderReceta(recetaId);
   _abrirVinculacionVenta(recetaId);
+}
+
+function _importarRecetasDesdeVentas() {
+  if (!ventas.length) { toast('No hay ventas cargadas', 'error'); return; }
+
+  const _norm = s => (s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();
+  const productos = [...new Set(
+    ventas.map(v => String(v.producto || '').trim())
+      .filter(n => n && !EXCLUIR_PROD.includes(n.toLowerCase()))
+  )].sort((a, b) => a.localeCompare(b, 'es'));
+
+  if (!productos.length) { toast('No hay productos en las ventas', 'error'); return; }
+
+  const yaExiste = n => recetas.some(r => (r.tipo || 'venta') !== 'fabricacion' && _norm(r.nombre) === _norm(n));
+
+  const itemsHtml = productos.map(nombre => {
+    const existe = yaExiste(nombre);
+    return `<label style="display:flex;align-items:center;gap:.75rem;padding:.6rem 1rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);${existe ? 'opacity:.6' : 'cursor:pointer'}">
+      <input type="checkbox" class="irv-check" data-nombre="${nombre.replace(/"/g, '&quot;')}" ${existe ? 'disabled' : ''} style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0">
+      <span style="flex:1;font-weight:600;font-size:.9rem">${nombre}</span>
+      ${existe ? '<span style="font-size:.75rem;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:20px;white-space:nowrap">ya existe</span>' : ''}
+    </label>`;
+  }).join('');
+
+  document.body.insertAdjacentHTML('beforeend', `
+    <div id="modalIRV" class="overlay open" style="display:flex" onclick="if(event.target===this)this.remove()">
+      <div class="modal" style="max-width:520px;max-height:88vh;display:flex;flex-direction:column">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+          <h2 style="margin:0">Importar desde ventas</h2>
+          <button class="btn btn-outline btn-sm" onclick="document.getElementById('modalIRV').remove()">✕</button>
+        </div>
+        <p style="font-size:.85rem;color:var(--ink2);margin:0 0 .75rem">Seleccioná los productos para crear como recetas de venta. Las que ya existen no se pueden seleccionar.</p>
+        <label style="display:flex;align-items:center;gap:.5rem;font-size:.85rem;margin-bottom:.75rem;cursor:pointer">
+          <input type="checkbox" id="irvTodos" onchange="_irvToggleTodos(this.checked)" style="accent-color:var(--accent)">
+          Seleccionar todos
+        </label>
+        <div style="display:flex;flex-direction:column;gap:.4rem;overflow-y:auto;flex:1;margin-bottom:1rem">
+          ${itemsHtml}
+        </div>
+        <button class="btn btn-primary" onclick="_irvCrear()">Crear recetas</button>
+      </div>
+    </div>`);
+}
+
+function _irvToggleTodos(checked) {
+  document.querySelectorAll('.irv-check:not(:disabled)').forEach(cb => cb.checked = checked);
+}
+
+function _irvCrear() {
+  const checks = [...document.querySelectorAll('.irv-check:checked')];
+  if (!checks.length) { toast('Seleccioná al menos un producto', 'error'); return; }
+
+  checks.forEach(cb => {
+    recetas.push({
+      id: crypto.randomUUID(),
+      nombre: cb.dataset.nombre,
+      tipo: 'venta',
+      rubro: '',
+      rinde: 1,
+      rindeUnidad: 'u',
+      area: null,
+      precioVenta: null,
+      ingredientes: [],
+      observaciones: ''
+    });
+  });
+
+  persistRecetas();
+  document.getElementById('modalIRV')?.remove();
+  toast(`${checks.length} receta${checks.length !== 1 ? 's' : ''} creada${checks.length !== 1 ? 's' : ''}`, 'success');
+  _setRecetaTipo('venta');
 }
 
 
