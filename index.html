@@ -12556,7 +12556,7 @@ function _erBuscarRec(q) {
   const rid = document.getElementById('erRecetaId').value;
   const tipoActual = document.querySelector('input[name="erTipo"]:checked')?.value;
   const qLower = (q || '').toLowerCase().trim();
-  let lista = recetas.filter(r => r.id !== rid && r.tipo !== tipoActual);
+  let lista = recetas.filter(r => r.id !== rid);
   const actual = recetas.find(r => r.id === rid);
   const palabras = (actual?.nombre || '').toLowerCase().split(/\s+/).filter(p => p.length > 2);
   const score = r => {
