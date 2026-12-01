@@ -7269,9 +7269,16 @@ function _renderPorInsumo(insumoQuery, desde, hasta) {
   const qNorm = norm(insumoQuery);
   const fmtQ  = (n, u) => { const s = parseFloat((n||0).toFixed(3)); return `${s.toLocaleString('es-AR')} ${u}`; };
 
+  const norm2 = s => (s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
+
   const resultados = [];
-  recetas.forEach(rec => {
-    const consumo = _consumoTeoricoReceta(rec.id, 1);
+  recetas.filter(rec => (rec.tipo || 'venta') !== 'fabricacion').forEach(rec => {
+    // Intentar con la receta de venta; si no tiene insumos, buscar fab con mismo nombre
+    let consumo = _consumoTeoricoReceta(rec.id, 1);
+    if (!consumo.size) {
+      const fab = recetas.find(r => r.tipo === 'fabricacion' && norm2(r.nombre) === norm2(rec.nombre));
+      if (fab) consumo = _consumoTeoricoReceta(fab.id, 1);
+    }
     let cantPorUnidad = 0, unidadIng = '', nombreIng = '';
 
     for (const val of consumo.values()) {
