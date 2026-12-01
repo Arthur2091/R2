@@ -13763,26 +13763,7 @@ function _doLogout() {
   _auth.signOut().then(() => location.reload());
 }
 
-/* ── IDLE AUTO-LOGOUT (5 min sin actividad) ─────────────────────── */
-const _IDLE_MS = 5 * 60 * 1000;
-let _idleTimer = null;
-function _idleLogout() {
-  try { toast('Sesión cerrada por inactividad (5 min)', 'info'); } catch {}
-  _auth.signOut().then(() => location.reload()).catch(() => location.reload());
-}
-function _resetIdleTimer() {
-  if (_idleTimer) clearTimeout(_idleTimer);
-  _idleTimer = setTimeout(_idleLogout, _IDLE_MS);
-}
-function _startIdleWatcher() {
-  if (window._idleWatcherOn) { _resetIdleTimer(); return; }
-  window._idleWatcherOn = true;
-  ['mousemove','mousedown','keydown','touchstart','scroll','click'].forEach(ev =>
-    window.addEventListener(ev, _resetIdleTimer, { passive: true })
-  );
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) _resetIdleTimer(); });
-  _resetIdleTimer();
-}
+function _startIdleWatcher() {}
 function _stopIdleWatcher() {
   if (_idleTimer) { clearTimeout(_idleTimer); _idleTimer = null; }
 }
