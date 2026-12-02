@@ -4207,11 +4207,9 @@ function renderProveedorFacturas(provId, subtab) {
           const estado = _estadoPagoFactura(f, prov);
           const badge = _badgePagoFactura(f, prov);
           const opacity = f.pagado ? '0.65' : '1';
-          const btnPagar = (estado.estado && estado.estado !== 'sin_venc')
-            ? (f.pagado
-                ? `<button class="btn btn-outline" onclick="desmarcarFacturaPagada('${f.id}')" style="white-space:nowrap;align-self:center;font-size:12px">Desmarcar</button>`
-                : `<button class="btn btn-primary" onclick="marcarFacturaPagada('${f.id}')" style="white-space:nowrap;align-self:center;background:var(--accent);border-color:var(--accent)">✓ Pagar</button>`)
-            : '';
+          const btnPagar = f.pagado
+            ? `<button class="btn btn-outline" onclick="desmarcarFacturaPagada('${f.id}')" style="white-space:nowrap;align-self:center;font-size:12px">Desmarcar</button>`
+            : `<button class="btn btn-primary" onclick="marcarFacturaPagada('${f.id}')" style="white-space:nowrap;align-self:center;background:var(--accent);border-color:var(--accent)">✓ Pagar</button>`;
           return `
           <div style="display:flex;gap:8px;align-items:stretch;opacity:${opacity}">
             <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:.85rem 1.2rem;cursor:pointer;flex:1" onclick="renderFacturaDetalle('${f.id}','${provId}')">
