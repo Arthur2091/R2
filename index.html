@@ -3835,16 +3835,25 @@ function renderProveedores() {
 
   const hoy = _hoyISO();
   const _vencCnt = {};
+  const _proxCnt = {};
   for (const p of lista) {
-    let v = 0;
+    let v = 0, pr = 0;
     facturas.filter(f => f.proveedorId === p.id).forEach(f => {
       if (f.pagado) return;
       const venc = _vencimientoFactura(f, p);
-      if (venc && _diasEntre(hoy, venc) < 0) v++;
+      if (!venc) return;
+      const diff = _diasEntre(hoy, venc);
+      if (diff < 0) v++;
+      else if (diff <= 3) pr++;
     });
     _vencCnt[p.id] = v;
+    _proxCnt[p.id] = pr;
   }
-  lista.sort((a, b) => (_vencCnt[b.id] - _vencCnt[a.id]) || a.nombre.localeCompare(b.nombre, 'es'));
+  lista.sort((a, b) =>
+    (_vencCnt[b.id] - _vencCnt[a.id]) ||
+    (_proxCnt[b.id] - _proxCnt[a.id]) ||
+    a.nombre.localeCompare(b.nombre, 'es')
+  );
 
   if (!lista.length) {
     screen.innerHTML = `<div class="empty-state"><h3>Sin proveedores</h3><p>Cargá una boleta para dar de alta el primero.</p></div>`;
