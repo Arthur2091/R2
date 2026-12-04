@@ -9790,17 +9790,10 @@ function importGalicia(e) {
       const existentes    = new Set(galiciaMovs.map(m=>m.id));
       const existentesCmp = new Set(galiciaMovs.map(m=>`${m.fecha}|${Math.round(m.monto)}|${(m.tipo||'').slice(0,30)}|${m.esIngreso?1:0}`));
 
-      // Rango de fechas ya cargado en la app
-      const fechasExistentes = galiciaMovs.map(m=>m.fecha).filter(Boolean).sort();
-      const fechaMinExist = fechasExistentes[0] || null;
-      const fechaMaxExist = fechasExistentes[fechasExistentes.length-1] || null;
-
       const newEgresos = [], newIngresos = [];
-      const alertaEgresos = [], alertaIngresos = []; // nuevos dentro del rango ya cargado
       let autoVinculados = 0;
 
       const _procesar = (fecha, tipo, dest, desc, debito, credit, cuit, i) => {
-        const enRangoExist = fechaMinExist && fecha >= fechaMinExist && fecha <= fechaMaxExist;
         if (debito > 0) {
           const cmpKey = `${fecha}|${Math.round(debito)}|${tipo.slice(0,30)}|0`;
           const id = `gal-${fecha}-${debito}-${i}`;
@@ -9820,16 +9813,13 @@ function importGalicia(e) {
             if (match) { mov.facturaIds=[match.id]; autoVinculados++; }
           }
           existentesCmp.add(cmpKey);
-          if (enRangoExist) alertaEgresos.push(mov);
-          else newEgresos.push(mov);
+          newEgresos.push(mov);
         } else if (credit > 0) {
           const cmpKey = `${fecha}|${Math.round(credit)}|${tipo.slice(0,30)}|1`;
           const id = `gal-ing-${fecha}-${credit}-${i}`;
           if (existentes.has(id) || existentesCmp.has(cmpKey)) return;
           existentesCmp.add(cmpKey);
-          const mov = { id, fecha, monto: credit, descripcion: desc, tipo, esIngreso: true };
-          if (enRangoExist) alertaIngresos.push(mov);
-          else newIngresos.push(mov);
+          newIngresos.push({ id, fecha, monto: credit, descripcion: desc, tipo, esIngreso: true });
         }
       };
 
@@ -9880,33 +9870,15 @@ function importGalicia(e) {
       }
 
       const totalNuevos = newEgresos.length + newIngresos.length;
-      const totalAlerta = alertaEgresos.length + alertaIngresos.length;
+      if (!totalNuevos) { toast('No hay movimientos nuevos para importar', 'info'); return; }
 
-      if (!totalNuevos && !totalAlerta) {
-        toast('No hay movimientos nuevos para importar', 'info'); return;
-      }
-
-      _galPendienteImport = { egresos: newEgresos, ingresos: newIngresos, alertaEgresos, alertaIngresos, autoVinculados };
+      _galPendienteImport = { egresos: newEgresos, ingresos: newIngresos, autoVinculados };
       const pesos2 = n => '$ ' + n.toLocaleString('es-AR', {minimumFractionDigits:2,maximumFractionDigits:2});
       const lines = [];
-
-      if (totalNuevos) {
-        const totalE = newEgresos.reduce((s,m)=>s+m.monto,0);
-        const totalI = newIngresos.reduce((s,m)=>s+m.monto,0);
-        if (newEgresos.length) lines.push(`<strong>${newEgresos.length} egresos nuevos</strong> · ${pesos2(totalE)}${autoVinculados ? ` <span style="color:var(--accent)">(${autoVinculados} vinculados)</span>` : ''}`);
-        if (newIngresos.length) lines.push(`<strong>${newIngresos.length} ingresos nuevos</strong> · <span style="color:var(--accent)">${pesos2(totalI)}</span>`);
-      }
-
-      if (totalAlerta) {
-        const montoAlertaE = alertaEgresos.reduce((s,m)=>s+m.monto,0);
-        const montoAlertaI = alertaIngresos.reduce((s,m)=>s+m.monto,0);
-        lines.push(`<div style="margin-top:10px;padding:10px 12px;background:#FEF3C7;border:1px solid #F59E0B;border-radius:8px;font-size:12px">
-          <div style="font-weight:700;color:#92400E;margin-bottom:4px">⚠ ${totalAlerta} movimiento${totalAlerta!==1?'s':''} nuevos dentro del rango ya cargado (${fechaMinExist} → ${fechaMaxExist})</div>
-          ${alertaEgresos.length ? `<div style="color:#92400E">${alertaEgresos.length} egreso${alertaEgresos.length!==1?'s':''} · ${pesos2(montoAlertaE)}</div>` : ''}
-          ${alertaIngresos.length ? `<div style="color:#065F46">${alertaIngresos.length} ingreso${alertaIngresos.length!==1?'s':''} · ${pesos2(montoAlertaI)}</div>` : ''}
-          <div style="color:#92400E;margin-top:4px">Confirmá solo si sabés que faltan movimientos en ese período.</div>
-        </div>`);
-      }
+      const totalE = newEgresos.reduce((s,m)=>s+m.monto,0);
+      const totalI = newIngresos.reduce((s,m)=>s+m.monto,0);
+      if (newEgresos.length) lines.push(`<strong>${newEgresos.length} egresos nuevos</strong> · ${pesos2(totalE)}${autoVinculados ? ` <span style="color:var(--accent)">(${autoVinculados} vinculados)</span>` : ''}`);
+      if (newIngresos.length) lines.push(`<strong>${newIngresos.length} ingresos nuevos</strong> · <span style="color:var(--accent)">${pesos2(totalI)}</span>`);
 
       document.getElementById('importGaliciaResumen').innerHTML = lines.join('<br>');
       openModal('modalImportGalicia');
@@ -9917,23 +9889,16 @@ function importGalicia(e) {
 
 function _confirmarImportGalicia() {
   if (!_galPendienteImport) return;
-  const { egresos, ingresos, alertaEgresos = [], alertaIngresos = [], autoVinculados } = _galPendienteImport;
+  const { egresos, ingresos, autoVinculados } = _galPendienteImport;
   _galPendienteImport = null;
   [...egresos, ...ingresos].forEach(m => galiciaMovs.push(m));
-  // Los del rango ya cargado van al log de revisión, no a galiciaMovs
-  [...alertaEgresos, ...alertaIngresos].forEach(m => galiciaParaRevisar.push(m));
   closeModal('modalImportGalicia');
   _persistGal();
-  if (alertaEgresos.length || alertaIngresos.length) _persistGalRevisar();
   renderContable();
   const parts = [];
-  if (egresos.length + ingresos.length) {
-    if (egresos.length) parts.push(`${egresos.length} egresos${autoVinculados ? ` · ${autoVinculados} vinculados` : ''}`);
-    if (ingresos.length) parts.push(`${ingresos.length} ingresos`);
-  }
-  const totalAlerta = alertaEgresos.length + alertaIngresos.length;
-  if (totalAlerta) parts.push(`${totalAlerta} en Galicia Historial para revisar`);
-  toast(`Galicia: ${parts.join(' · ')}`, parts.length ? 'success' : 'info');
+  if (egresos.length) parts.push(`${egresos.length} egresos${autoVinculados ? ` · ${autoVinculados} vinculados` : ''}`);
+  if (ingresos.length) parts.push(`${ingresos.length} ingresos`);
+  toast(`Galicia: ${parts.join(' · ')}`, 'success');
 }
 
 function renderGaliciaRevisar() {
