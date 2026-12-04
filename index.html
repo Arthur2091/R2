@@ -983,7 +983,8 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
   <div id="provListBottom" class="toolbar" style="margin-top:32px;padding-top:20px;border-top:1px solid var(--border)">
     <button class="btn btn-primary" onclick="altaTodosLosInsumos()">+ Dar de alta todos los insumos</button>
     <button class="btn btn-outline" onclick="detectarDuplicadosProveedores()">Unificar duplicados</button>
-    <button id="btnMostrarBaja" class="btn btn-outline" onclick="toggleMostrarBaja()" style="display:none;margin-left:auto;color:var(--ink3)"></button>
+    <button id="btnMostrarOcultos" class="btn btn-outline" onclick="toggleMostrarOcultos()" style="display:none;color:var(--ink3)"></button>
+    <button id="btnMostrarBaja" class="btn btn-outline" onclick="toggleMostrarBaja()" style="display:none;color:var(--ink3)"></button>
   </div>
 
   <!-- MODAL: Alta insumo manual a proveedor -->
@@ -1243,7 +1244,7 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
     </div>
 
     <button class="btn btn-outline" onclick="openModal('modalEgreso')">+ Egreso</button>
-    <button class="btn btn-outline" onclick="openModal('modalSueldo')">+ Sueldo</button>
+    <button class="btn btn-outline" onclick="openNuevoSueldoModal()">+ Sueldo</button>
     <button id="btnModoLocal" class="btn btn-outline" onclick="_toggleSyncPaused()">☁ Auto-sync ON</button>
     <button class="btn btn-primary" onclick="_sincronizarTodo()">↑ Sincronizar</button>
   </div>
@@ -1398,7 +1399,8 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
 <!-- MODAL: Nuevo sueldo -->
 <div id="modalSueldo" class="overlay">
   <div class="modal">
-    <h2>Nuevo Sueldo</h2>
+    <h2 id="modalSueldoTitle">Nuevo Sueldo</h2>
+    <input id="sId" type="hidden">
     <div class="field"><label>Empleado</label><input id="sEmpleado" type="text" placeholder="Nombre"></div>
     <div class="row">
       <div class="field"><label>Mes/Año</label><input id="sMes" type="month"></div>
@@ -3775,9 +3777,25 @@ function savePeriod() {
 
 
 let _showBaja = false;
+let _showOcultos = false;
 
 function toggleMostrarBaja() {
   _showBaja = !_showBaja;
+  _showOcultos = false;
+  renderProveedores();
+}
+
+function toggleMostrarOcultos() {
+  _showOcultos = !_showOcultos;
+  _showBaja = false;
+  renderProveedores();
+}
+
+function toggleOcultarProv(provId) {
+  const p = proveedores.find(x => x.id === provId);
+  if (!p) return;
+  p.oculto = !p.oculto;
+  persist();
   renderProveedores();
 }
 
@@ -3796,12 +3814,37 @@ function renderProveedores() {
   if (btnBaja) {
     btnBaja.style.display = nBaja ? '' : 'none';
     btnBaja.textContent = _showBaja ? 'Ocultar dados de baja' : `Dados de baja (${nBaja})`;
+    btnBaja.style.fontWeight = _showBaja ? '700' : '';
+  }
+
+  const btnOcultos = document.getElementById('btnMostrarOcultos');
+  const nOcultos = proveedores.filter(p => p.oculto && !p.baja).length;
+  if (btnOcultos) {
+    btnOcultos.style.display = nOcultos ? '' : 'none';
+    btnOcultos.textContent = _showOcultos ? 'Mostrar todos' : `Ocultos (${nOcultos})`;
+    btnOcultos.style.fontWeight = _showOcultos ? '700' : '';
   }
 
   const q      = (document.getElementById('searchProveedores')?.value || '').toLowerCase().trim();
   let   lista  = [...proveedores]
-    .filter(p => _showBaja ? p.baja : !p.baja)
-    .sort((a,b) => a.nombre.localeCompare(b.nombre, 'es'));
+    .filter(p => {
+      if (_showBaja)    return p.baja;
+      if (_showOcultos) return p.oculto && !p.baja;
+      return !p.baja && !p.oculto;
+    });
+
+  const hoy = _hoyISO();
+  const _vencCnt = {};
+  for (const p of lista) {
+    let v = 0;
+    facturas.filter(f => f.proveedorId === p.id).forEach(f => {
+      if (f.pagado) return;
+      const venc = _vencimientoFactura(f, p);
+      if (venc && _diasEntre(hoy, venc) < 0) v++;
+    });
+    _vencCnt[p.id] = v;
+  }
+  lista.sort((a, b) => (_vencCnt[b.id] - _vencCnt[a.id]) || a.nombre.localeCompare(b.nombre, 'es'));
 
   if (!lista.length) {
     screen.innerHTML = `<div class="empty-state"><h3>Sin proveedores</h3><p>Cargá una boleta para dar de alta el primero.</p></div>`;
@@ -3819,7 +3862,6 @@ function renderProveedores() {
     }
   }
 
-  const hoy = _hoyISO();
   screen.innerHTML = `
     <div class="ped-grid">
       ${lista.map(p => {
@@ -3873,6 +3915,7 @@ function renderProveedores() {
               <div onclick="event.stopPropagation();openEditProvModal('${p.id}')" style="font-size:11px;font-family:var(--mono);color:${p.cuit ? 'var(--accent)' : 'var(--ink3)'};cursor:pointer;margin-top:2px">${p.cuit ? `🏢 CUIT ${p.cuit}` : '+ Agregar CUIT'}</div>
             </div>
             <div style="display:flex;gap:4px" onclick="event.stopPropagation()">
+              <button class="btn btn-outline btn-sm" onclick="toggleOcultarProv('${p.id}')" title="${p.oculto ? 'Mostrar proveedor' : 'Ocultar proveedor'}" style="color:var(--ink3);font-size:13px">${p.oculto ? '👁' : '—'}</button>
               <button class="btn btn-outline btn-sm" onclick="openProvTelModal('${p.id}')" title="Datos del proveedor">⚙</button>
             </div>
           </div>
@@ -4200,9 +4243,17 @@ function renderProveedorFacturas(provId, subtab) {
     <button class="prec-subtab ${tab === 'pend' ? 'prec-subtab-active' : ''}" onclick="renderProveedorFacturas('${provId}','pend')">Pedidos por Ingresar ${pendientes.length ? `<span style="background:var(--accent);color:#fff;font-size:11px;padding:1px 7px;border-radius:999px;margin-left:4px">${pendientes.length}</span>` : ''}</button>
   </div>`;
 
+  const sinPagar = lista.filter(f => !f.pagado);
+  const totalSinPagar = sinPagar.reduce((s, f) => s + _netoFactura(f), 0);
+  const pagarTodasBtn = sinPagar.length > 1
+    ? `<div style="display:flex;justify-content:flex-end;margin-bottom:12px">
+        <button class="btn btn-primary" style="background:var(--accent);border-color:var(--accent)" onclick="pagarTodasFacturas('${provId}')">✓ Pagar todas (${sinPagar.length}) · ${pesos(totalSinPagar)}</button>
+       </div>`
+    : '';
+
   const facturasHtml = !lista.length
     ? '<p style="color:var(--ink2)">Sin facturas cargadas.</p>'
-    : `<div style="display:flex;flex-direction:column;gap:.6rem">
+    : `${pagarTodasBtn}<div style="display:flex;flex-direction:column;gap:.6rem">
         ${lista.map(f => {
           const estado = _estadoPagoFactura(f, prov);
           const badge = _badgePagoFactura(f, prov);
@@ -4441,6 +4492,53 @@ function desmarcarFacturaPagada(facturaId) {
   renderProveedorFacturas(f.proveedorId, 'fact');
   _actualizarBannerVencimientos();
   toast('Pago anulado', 'info');
+}
+
+function pagarTodasFacturas(provId) {
+  const sinPagar = facturas.filter(f => f.proveedorId === provId && !f.pagado);
+  if (!sinPagar.length) return;
+  const prov = proveedores.find(p => p.id === provId);
+  const total = sinPagar.reduce((s, f) => s + _netoFactura(f), 0);
+  const medios = [
+    { id: 'mp',       label: 'Mercado Pago',         icon: '🟦' },
+    { id: 'galicia',  label: 'Transferencia Galicia', icon: '🏦' },
+    { id: 'kripon',   label: 'Kripon',                icon: '💳' },
+    { id: 'efectivo', label: 'Efectivo',              icon: '💵' },
+  ];
+  document.getElementById('_pagarModal')?.remove();
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="overlay open" id="_pagarModal" style="display:flex">
+      <div class="modal" style="max-width:400px">
+        <h2>¿Cómo pagás?</h2>
+        <p class="modal-sub">${prov?.nombre} · <strong>${sinPagar.length} facturas</strong> · <strong>${pesos(total)}</strong></p>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:16px">
+          ${medios.map(m => `
+            <button class="btn btn-outline" style="text-align:left;padding:12px 16px;font-size:14px;font-weight:600"
+              onclick="_confirmarPagoTodas('${provId}','${m.id}')">
+              ${m.icon} ${m.label}
+            </button>`).join('')}
+        </div>
+        <div class="modal-actions" style="margin-top:14px">
+          <button class="btn btn-outline" onclick="document.getElementById('_pagarModal').remove()">Cancelar</button>
+        </div>
+      </div>
+    </div>`);
+  _makeDraggable(document.getElementById('_pagarModal'));
+}
+
+function _confirmarPagoTodas(provId, medioPago) {
+  document.getElementById('_pagarModal')?.remove();
+  const hoy = _hoyISO();
+  const sinPagar = facturas.filter(f => f.proveedorId === provId && !f.pagado);
+  sinPagar.forEach(f => {
+    f.pagado = true;
+    f.fechaPago = hoy;
+    f.medioPago = medioPago;
+  });
+  persist();
+  renderProveedorFacturas(provId, 'fact');
+  _actualizarBannerVencimientos();
+  toast(`${sinPagar.length} factura${sinPagar.length === 1 ? '' : 's'} marcada${sinPagar.length === 1 ? '' : 's'} como pagada${sinPagar.length === 1 ? '' : 's'}`, 'success');
 }
 
 function _actualizarBannerVencimientos() {
@@ -7876,7 +7974,10 @@ function renderContable() {
           <td style="text-align:right;font-family:var(--mono);color:${transf>0?'#065F46':'var(--ink3)'}">${transf > 0 ? pesos(transf) : '—'}</td>
           <td style="text-align:right">${efectBtn}</td>
           <td style="text-align:right;font-family:var(--mono)">${cubierto > 0 ? diffStr : '—'}</td>
-          <td><button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="deleteSueldo('${s.id}')">✕</button></td>
+          <td style="display:flex;gap:4px;align-items:center">
+            <button class="btn btn-ghost btn-sm" style="color:var(--info)" onclick="openEditSueldo('${s.id}')">✎</button>
+            <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="deleteSueldo('${s.id}')">✕</button>
+          </td>
         </tr>`;
       }).join('')}
       <tr style="font-weight:600;background:var(--surface2)">
@@ -10201,17 +10302,49 @@ function importVentas(e) {
 }
 
 // ── SUELDOS ──
+function openNuevoSueldoModal() {
+  document.getElementById('sId').value = '';
+  document.getElementById('sEmpleado').value = '';
+  document.getElementById('sMonto').value = '';
+  document.getElementById('modalSueldoTitle').textContent = 'Nuevo Sueldo';
+  openModal('modalSueldo');
+}
+
+function openEditSueldo(id) {
+  const s = sueldos.find(x => x.id === id);
+  if (!s) return;
+  document.getElementById('sId').value = id;
+  document.getElementById('sEmpleado').value = s.empleado;
+  document.getElementById('sMes').value = s.mes;
+  document.getElementById('sMonto').value = s.monto;
+  document.getElementById('modalSueldoTitle').textContent = 'Editar Sueldo';
+  openModal('modalSueldo');
+}
+
 function saveSueldo() {
+  const id       = document.getElementById('sId').value;
   const empleado = document.getElementById('sEmpleado').value.trim();
   const mes      = document.getElementById('sMes').value;
   const monto    = parseFloat(document.getElementById('sMonto').value);
   if (!empleado) { toast('Ingresá el nombre', 'error'); return; }
   if (!monto)    { toast('Ingresá el monto', 'error'); return; }
-  sueldos.push({ id: crypto.randomUUID(), empleado, mes, monto });
-  _persistBase();
-  renderContable();
-  closeModal('modalSueldo');
-  toast('Sueldo guardado', 'success');
+  if (id) {
+    const s = sueldos.find(x => x.id === id);
+    if (!s) return;
+    s.empleado = empleado;
+    s.mes = mes;
+    s.monto = monto;
+    _persistBase();
+    renderContable();
+    closeModal('modalSueldo');
+    toast('Sueldo actualizado', 'success');
+  } else {
+    sueldos.push({ id: crypto.randomUUID(), empleado, mes, monto });
+    _persistBase();
+    renderContable();
+    closeModal('modalSueldo');
+    toast('Sueldo guardado', 'success');
+  }
 }
 function deleteSueldo(id) {
   sueldos = sueldos.filter(s => s.id !== id);
