@@ -7992,7 +7992,7 @@ function renderContable() {
   });
   const totalSueldos = sueldosPeriod.reduce((s,x) => s + (x.monto || 0), 0);
 
-  const _transferPorSueldo = id => [...mpMovs, ...galiciaMovs]
+  const _transferPorSueldo = id => [...mpMovs, ...galiciaMovs, ...pedidosYaMovs]
     .filter(m => m.sueldoId === id)
     .reduce((s, m) => s + (m.monto || 0), 0);
 
