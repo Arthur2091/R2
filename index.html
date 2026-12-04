@@ -8003,6 +8003,8 @@ function renderContable() {
         <th style="cursor:pointer;user-select:none;${_sortSueldos.field==='empleado'?'color:var(--ink)':'color:var(--ink2)'}" onclick="_setSortSueldos('empleado')">Empleado${_sortSueldos.field==='empleado'?(_sortSueldos.dir===-1?' ↓':' ↑'):''}</th>
         <th style="text-align:right;cursor:pointer;user-select:none;${_sortSueldos.field==='monto'?'color:var(--ink)':'color:var(--ink2)'}" onclick="_setSortSueldos('monto')">Sueldo fijo${_sortSueldos.field==='monto'?(_sortSueldos.dir===-1?' ↓':' ↑'):''}</th>
         <th style="text-align:right;color:var(--ink2)">Transferido</th>
+        <th style="text-align:right;color:var(--ink2)">Efectivo</th>
+        <th style="text-align:right;color:var(--ink2)">Total recibido</th>
         <th style="text-align:right;color:var(--ink2)">Diferencia</th>
         <th></th></tr></thead><tbody>
       ${_applySort(sueldosPeriod, _sortSueldos).map(s => {
@@ -8018,11 +8020,15 @@ function renderContable() {
         const efectBtn  = efect > 0
           ? `<span style="font-size:11px;background:#FEF3C7;color:#92400E;padding:1px 7px;border-radius:999px;font-weight:700;cursor:pointer" onclick="_editSueldoEfectivo('${s.id}',${efect})" title="Click para editar">💵 ${pesos(efect)}</span>`
           : `<button class="btn btn-ghost btn-sm" style="font-size:11px;color:#92400E" onclick="_editSueldoEfectivo('${s.id}',${pendEfect})">+ Efectivo</button>`;
+        const cubiertoStr = cubierto > 0
+          ? `<span style="font-family:var(--mono);font-weight:700;color:${cubierto>=(s.monto||0)?'#065F46':'var(--ink)'}">${pesos(cubierto)}</span>`
+          : '—';
         return `<tr>
           <td>${_h(s.empleado)}${transf > 0 ? `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:1px 7px;border-radius:999px;font-weight:700;margin-left:6px">✓ extracto</span>` : ''}</td>
           <td style="text-align:right;font-family:var(--mono)">${pesos(s.monto)}</td>
           <td style="text-align:right;font-family:var(--mono);color:${transf>0?'#065F46':'var(--ink3)'}">${transf > 0 ? pesos(transf) : '—'}</td>
           <td style="text-align:right">${efectBtn}</td>
+          <td style="text-align:right">${cubiertoStr}</td>
           <td style="text-align:right;font-family:var(--mono)">${cubierto > 0 ? diffStr : '—'}</td>
           <td style="display:flex;gap:4px;align-items:center">
             <button class="btn btn-ghost btn-sm" style="color:var(--info)" onclick="openEditSueldo('${s.id}')">✎</button>
@@ -8035,6 +8041,7 @@ function renderContable() {
         <td style="text-align:right;font-family:var(--mono)">${pesos(totalSueldos)}</td>
         <td style="text-align:right;font-family:var(--mono)">${pesos(sueldosPeriod.reduce((s,x)=>s+_transferPorSueldo(x.id),0))}</td>
         <td style="text-align:right;font-family:var(--mono)">${pesos(sueldosPeriod.reduce((s,x)=>s+(x.efectivo||0),0))}</td>
+        <td style="text-align:right;font-family:var(--mono)">${pesos(sueldosPeriod.reduce((s,x)=>s+_transferPorSueldo(x.id)+(x.efectivo||0),0))}</td>
         <td></td><td></td>
       </tr>
     </tbody></table>`;
