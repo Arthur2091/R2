@@ -818,6 +818,9 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
   min-width: 200px; z-index: 50; overflow: hidden;
   animation: modal-in var(--motion-fast) var(--ease-out);
 }
+.row-menu--up .row-menu__panel {
+  top: auto; bottom: calc(100% + 4px);
+}
 .row-menu__item {
   display: flex; align-items: center; gap: var(--space-2);
   width: 100%; padding: var(--space-2) var(--space-3);
@@ -2659,12 +2662,21 @@ function _createModal(content, opts) {
   return handle;
 }
 
-/* Cierre global de menús ⋯ (usado en Fase 3) */
+/* Cierre global de menús ⋯ y detección de overflow vertical */
 document.addEventListener('click', function(e) {
   if (!e.target.closest('[data-row-menu]')) {
     document.querySelectorAll('details[data-row-menu][open]').forEach(function(d) { d.removeAttribute('open'); });
   }
 });
+document.addEventListener('toggle', function(e) {
+  const det = e.target;
+  if (!det.matches('details[data-row-menu]') || !det.open) return;
+  det.classList.remove('row-menu--up');
+  const panel = det.querySelector('.row-menu__panel');
+  if (!panel) return;
+  const rect = panel.getBoundingClientRect();
+  if (rect.bottom > window.innerHeight - 8) det.classList.add('row-menu--up');
+}, true);
 document.addEventListener('keydown', function(e) {
   if (e.key === 'Escape') {
     document.querySelectorAll('details[data-row-menu][open]').forEach(function(d) { d.removeAttribute('open'); });
