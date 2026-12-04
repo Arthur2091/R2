@@ -8334,21 +8334,19 @@ function renderContable() {
   }
 
   // ── PEDIDOS YA ──
-  const pyPeriod    = pedidosYaMovs.filter(m => inPeriod(m.fecha));
-  const pyEgresos   = pyPeriod.filter(m => !m.esIngreso);
-  const pyIngresos  = pyPeriod.filter(m => m.esIngreso);
-  const totalPYEgr  = pyEgresos.reduce((s, m) => s + (m.monto || 0), 0);
+  const pyPeriod   = pedidosYaMovs.filter(m => inPeriod(m.fecha) && m.gasto !== 'H' && m.gasto !== 'L' && m.gasto !== 'D');
+  const pyEgresos  = pyPeriod.filter(m => !m.esIngreso);
+  const pyIngresos = pyPeriod.filter(m =>  m.esIngreso);
+  const pyEgrGastos = pyEgresos.filter(m => !m.facturaIds?.length && !m.esInterna && !m.gastoFijoId && !m.sueldoId);
+  const totalPYEgr  = pyEgrGastos.reduce((s, m) => s + (m.monto || 0), 0);
   const totalPYIng  = pyIngresos.reduce((s, m) => s + (m.monto || 0), 0);
 
-  document.getElementById('totalPYEgresos').textContent = totalPYEgr ? pesos(totalPYEgr) : '';
+  document.getElementById('totalPYEgresos').textContent  = totalPYEgr ? pesos(totalPYEgr) : '';
   document.getElementById('totalPYIngresos').textContent = totalPYIng ? pesos(totalPYIng) : '';
 
-  const _renderPYTabla = (movs, sort, sortFn, totalMovs) => {
+  const _renderPYTabla = (movs, sort, sortFn, total) => {
     if (!movs.length) return '';
-    const sorted = [...movs].sort((a, b) => {
-      const va = a[sort.field] ?? ''; const vb = b[sort.field] ?? '';
-      return sort.dir * (typeof va === 'number' ? va - vb : String(va).localeCompare(String(vb)));
-    });
+    const sorted = _applySort(movs, sort);
     const mkTh = (f, lbl, align) => {
       const active = sort.field === f;
       const arrow  = active ? (sort.dir === -1 ? ' ↓' : ' ↑') : '';
@@ -8359,8 +8357,9 @@ function renderContable() {
       <th></th></tr></thead><tbody>
       ${sorted.map(m => _renderPYRow(m)).join('')}
       <tr style="font-weight:600;background:var(--surface2)">
-        <td colspan="2">${movs.length} movimiento${movs.length!==1?'s':''}</td>
-        <td style="text-align:right;font-family:var(--mono)">${pesos(totalMovs)}</td>
+        <td colspan="2">${movs.length} movimiento${movs.length!==1?'s':''}
+          ${movs.some(m=>m.facturaIds?.length) ? ' · '+movs.filter(m=>m.facturaIds?.length).length+' vinculados' : ''}</td>
+        <td style="text-align:right;font-family:var(--mono)">${pesos(total)}</td>
         <td></td>
       </tr>
     </tbody></table>`;
@@ -8505,18 +8504,19 @@ function renderContable() {
   // ── BALANCE CARDS ──
   const comprasPagadas   = comprasPeriod.filter(f => f.pagado).reduce((s,f) => s + (f.importeTotal||0), 0);
   const comprasAdeudadas = comprasPeriod.filter(f => !f.pagado).reduce((s,f) => s + (f.importeTotal||0), 0);
-  const totalPagado    = comprasPagadas + totalSueldos + totalOtros + pagadoFijos + totalMP + totalGal;
+  const totalPagado    = comprasPagadas + totalSueldos + totalOtros + pagadoFijos + totalMP + totalGal + totalPYEgr;
   const totalAdeudado  = comprasAdeudadas + adeudadoFijos;
   const totalEgresos   = totalPagado + totalAdeudado;
-  const resultado      = totalIngresos - totalEgresos;
+  const totalIngresosConPY = totalIngresos + totalPYIng;
+  const resultado      = totalIngresosConPY - totalEgresos;
   const resultClass    = resultado > 0 ? 'pos' : resultado < 0 ? 'neg' : 'zer';
   const resultColor    = resultado > 0 ? 'var(--accent)' : resultado < 0 ? 'var(--danger)' : 'var(--ink2)';
 
   document.getElementById('balanceGrid').innerHTML = `
     <div class="balance-card ingreso">
       <div class="label">Ingresos</div>
-      <div class="amount" style="color:var(--accent)">${pesos(totalIngresos)}</div>
-      <div class="sub">${ventasPeriod.length} transacciones</div>
+      <div class="amount" style="color:var(--accent)">${pesos(totalIngresosConPY)}</div>
+      <div class="sub">${ventasPeriod.length} transacciones${totalPYIng ? ` · +${pesos(totalPYIng)} PY` : ''}</div>
     </div>
     <div class="balance-card egreso">
       <div class="label">Egresos</div>
@@ -11707,22 +11707,20 @@ function importPedidosYa(e) {
         const montoRaw = parseFloat((r[iMonto] || '').replace(',', '.'));
         if (!isFinite(montoRaw) || montoRaw === 0) return;
 
-        // Fecha: "D/M/YYYY, HH:MM:SS"
         const fechaRaw = (r[iFecha] || '').trim();
         const fMatch = fechaRaw.match(/(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s*(\d{2}:\d{2})/);
         if (!fMatch) return;
         const fecha = `${fMatch[3]}-${fMatch[2].padStart(2,'0')}-${fMatch[1].padStart(2,'0')}`;
         const hora  = fMatch[4];
 
-        const descripcion = (r[iDesc] || '').trim();
-        const source      = (r[iSource] || '').trim();
-        const contacto    = (r[iCont] || '').trim();
-        const balance     = parseFloat((r[iBal] || '').replace(',', '.')) || 0;
-
         pedidosYaMovs.push({
-          id, fecha, hora, descripcion, source, contacto, balance,
-          monto: Math.abs(montoRaw),
-          esIngreso: montoRaw > 0,
+          id, fecha, hora,
+          descripcion: (r[iDesc] || '').trim(),
+          source:      (r[iSource] || '').trim(),
+          contacto:    (r[iCont] || '').trim(),
+          balance:     parseFloat((r[iBal] || '').replace(',', '.')) || 0,
+          monto:       Math.abs(montoRaw),
+          esIngreso:   montoRaw > 0,
         });
         existentes.add(id);
         added++;
@@ -11737,32 +11735,22 @@ function importPedidosYa(e) {
   reader.readAsText(file, 'utf-8');
 }
 
-function _borrarPY(id) {
-  pedidosYaMovs = pedidosYaMovs.filter(m => m.id !== id);
-  _persistPY(); renderContable();
-}
+// ── CRUD ──
+function _borrarPY(id)        { pedidosYaMovs = pedidosYaMovs.filter(m => m.id !== id); _persistPY(); renderContable(); }
+function _toggleInternaPY(id) { const m = pedidosYaMovs.find(x=>x.id===id); if(!m) return; m.esInterna=!m.esInterna; _persistPY(); renderContable(); }
+function _setGastoPY(id,tipo) { const m = pedidosYaMovs.find(x=>x.id===id); if(!m) return; m.gasto = m.gasto===tipo ? null : tipo; _persistPY(); renderContable(); }
 
 function _borrarPYMes() {
-  const anio = parseInt(document.getElementById('contableAnio')?.value);
-  const mes  = parseInt(document.getElementById('contableMes')?.value);
-  if (isNaN(anio) || isNaN(mes)) return;
-  const periodo = `${anio}-${String(mes + 1).padStart(2,'0')}`;
+  const periodo = _periodoActual();
   const del = pedidosYaMovs.filter(m => m.fecha?.startsWith(periodo));
   if (!del.length) { toast('Sin movimientos PY en este período', 'info'); return; }
-  if (!confirm(`¿Borrar ${del.length} movimientos de Pedidos Ya de ${periodo}?`)) return;
+  if (!confirm(`¿Borrar los ${del.length} movimientos de Pedidos Ya de ${periodo}?`)) return;
   pedidosYaMovs = pedidosYaMovs.filter(m => !m.fecha?.startsWith(periodo));
   _persistPY(); renderContable();
   toast(`${del.length} movimientos eliminados`, 'success');
 }
 
-function _borrarTodoPY() {
-  if (!pedidosYaMovs.length) return;
-  if (!confirm(`¿Borrar los ${pedidosYaMovs.length} movimientos de Pedidos Ya?`)) return;
-  pedidosYaMovs = [];
-  _persistPY(); renderContable();
-  toast('Movimientos Pedidos Ya eliminados', 'success');
-}
-
+// ── EDITAR DESC ──
 function _editarDescPY(id) {
   const m = pedidosYaMovs.find(x => x.id === id); if (!m) return;
   document.body.insertAdjacentHTML('beforeend', `
@@ -11785,7 +11773,6 @@ function _editarDescPY(id) {
   });
   _makeDraggable(document.getElementById('editDescPYModal'));
 }
-
 function _guardarDescPY(id) {
   const m = pedidosYaMovs.find(x => x.id === id); if (!m) return;
   m.descripcion = document.getElementById('editDescPYInput').value.trim();
@@ -11794,36 +11781,188 @@ function _guardarDescPY(id) {
   toast('Descripción actualizada', 'success');
 }
 
-function _setSortPY(field) {
-  if (_sortPY.field === field) _sortPY.dir *= -1; else { _sortPY.field = field; _sortPY.dir = -1; }
-  renderContable();
+// ── VINCULAR BOLETA ──
+function _abrirVincularPY(pyId) {
+  const m = pedidosYaMovs.find(x => x.id === pyId); if (!m) return;
+  _abrirVincularBoletaModal({ desc: m.descripcion, fecha: m.fecha, monto: m.monto, modalId: 'vincularPYModal', onSelect: fIds => _vincularPY(pyId, fIds) });
 }
-function _setSortPYIng(field) {
-  if (_sortPYIng.field === field) _sortPYIng.dir *= -1; else { _sortPYIng.field = field; _sortPYIng.dir = -1; }
-  renderContable();
+function _vincularPY(pyId, facturaIds) {
+  document.getElementById('vincularPYModal')?.remove();
+  const m = pedidosYaMovs.find(x => x.id === pyId); if (!m) return;
+  m.facturaIds = facturaIds;
+  facturaIds.forEach(fId => {
+    const f = facturas.find(x => x.id === fId); if (!f) return;
+    f.pagado = true; f.medioPago = 'pedidosya';
+    if (!f.fechaPago) f.fechaPago = m.fecha || _hoyISO();
+  });
+  _persistPY(); persist(); renderContable();
+  toast(`Vinculado a ${facturaIds.length > 1 ? facturaIds.length + ' facturas' : 'factura'}`, 'success');
+}
+function _desvincularPY(id) {
+  const m = pedidosYaMovs.find(x => x.id === id); if (!m) return;
+  (m.facturaIds || []).forEach(fId => {
+    const f = facturas.find(x => x.id === fId);
+    if (f && f.medioPago === 'pedidosya') { f.pagado = false; delete f.fechaPago; delete f.medioPago; }
+  });
+  delete m.facturaIds; _persistPY(); persist(); renderContable(); toast('Desvinculado', 'info');
 }
 
+// ── VINCULAR GASTO FIJO ──
+function _abrirVincularGFPY(pyId) {
+  const m = pedidosYaMovs.find(x => x.id === pyId); if (!m) return;
+  const periodo = m.fecha ? m.fecha.slice(0, 7) : null;
+  const opcionesHtml = _buildGFOpciones(m.monto, periodo, `_vincularGFPY('${pyId}'`, m.descripcion || '');
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="overlay open" id="vincularGFPYModal" style="display:flex">
+      <div class="modal" style="max-width:520px">
+        <h2>Vincular a gasto fijo</h2>
+        <p class="modal-sub">${m.fecha} · ${m.descripcion} · <strong>${pesos(m.monto)}</strong></p>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:14px;max-height:400px;overflow-y:auto">${opcionesHtml}</div>
+        <div class="modal-actions" style="margin-top:14px">
+          <button class="btn btn-outline" onclick="document.getElementById('vincularGFPYModal').remove()">Cancelar</button>
+        </div>
+      </div>
+    </div>`);
+  _makeDraggable(document.getElementById('vincularGFPYModal'));
+}
+function _vincularGFPY(pyId, gfId) {
+  document.getElementById('vincularGFPYModal')?.remove();
+  const m = pedidosYaMovs.find(x => x.id === pyId); if (!m) return;
+  m.gastoFijoId = gfId;
+  const gf = gastosFijos.find(g => g.id === gfId);
+  if (gf && Math.round(gf.monto) !== Math.round(m.monto)) gf.monto = m.monto;
+  _persistPY(); _persistBase(); renderContable();
+  toast('Vinculado a gasto fijo', 'success');
+}
+function _desvincularGFPY(id) {
+  const m = pedidosYaMovs.find(x => x.id === id); if (!m) return;
+  delete m.gastoFijoId; _persistPY(); renderContable();
+  toast('Desvinculado de gasto fijo', 'info');
+}
+
+// ── VINCULAR SUELDO ──
+function _abrirVincularSueldoPY(pyId) {
+  const m = pedidosYaMovs.find(x => x.id === pyId); if (!m) return;
+  const periodo = m.fecha ? m.fecha.slice(0, 7) : null;
+  const lista = sueldos.filter(s => s.mes === periodo)
+    .sort((a, b) => Math.abs(a.monto - m.monto) - Math.abs(b.monto - m.monto));
+  const opcionesHtml = lista.length
+    ? lista.map(s => {
+        const match = Math.round(s.monto) === Math.round(m.monto);
+        return `<button class="btn btn-outline" style="text-align:left;padding:10px 14px;width:100%;${match?'border-color:var(--accent)':''}" onclick="_vincularSueldoPY('${pyId}','${s.id}')">
+          <div style="font-weight:700;font-size:13px;color:var(--ink)">${s.empleado}</div>
+          <div style="font-size:11px;color:var(--ink2);margin-top:2px">${pesos(s.monto)}${match?' · <span style="color:var(--accent);font-weight:700">monto exacto</span>':''}</div>
+        </button>`;
+      }).join('')
+    : `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin sueldos registrados para ${periodo}</div>`;
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="overlay open" id="vincularSueldoPYModal" style="display:flex">
+      <div class="modal" style="max-width:480px">
+        <h2>Vincular a sueldo</h2>
+        <p class="modal-sub">${m.fecha} · ${m.descripcion} · <strong>${pesos(m.monto)}</strong></p>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:14px;max-height:400px;overflow-y:auto">${opcionesHtml}</div>
+        <div class="modal-actions" style="margin-top:14px">
+          <button class="btn btn-outline" onclick="document.getElementById('vincularSueldoPYModal').remove()">Cancelar</button>
+        </div>
+      </div>
+    </div>`);
+  _makeDraggable(document.getElementById('vincularSueldoPYModal'));
+}
+function _vincularSueldoPY(pyId, sueldoId) {
+  document.getElementById('vincularSueldoPYModal')?.remove();
+  const m = pedidosYaMovs.find(x => x.id === pyId); if (!m) return;
+  m.sueldoId = sueldoId; _persistPY(); renderContable();
+  toast('Vinculado a sueldo', 'success');
+}
+function _desvincularSueldoPY(id) {
+  const m = pedidosYaMovs.find(x => x.id === id); if (!m) return;
+  delete m.sueldoId; _persistPY(); renderContable();
+  toast('Desvinculado de sueldo', 'info');
+}
+
+// ── SORT ──
+function _setSortPY(field)    { if (_sortPY.field===field) _sortPY.dir*=-1; else { _sortPY.field=field; _sortPY.dir=-1; } renderContable(); }
+function _setSortPYIng(field) { if (_sortPYIng.field===field) _sortPYIng.dir*=-1; else { _sortPYIng.field=field; _sortPYIng.dir=-1; } renderContable(); }
+
+// ── RENDER ROW ──
 const _PY_SOURCE_BADGE = {
-  'payout':                 { bg:'#FEF3C7', fg:'#92400E', txt:'PY' },
-  'transfer':               { bg:'#FEE2E2', fg:'#991B1B', txt:'↗ Transf.' },
-  'transfer_cvu_received':  { bg:'#D1FAE5', fg:'#065F46', txt:'↙ CVU' },
-  'balance-investments':    { bg:'#EDE9FE', fg:'#5B21B6', txt:'📈 Rend.' },
-  'taxes':                  { bg:'#F1F5F9', fg:'#475569', txt:'🏛 Imp.' },
-  'qr_pagador_peya':        { bg:'#D1FAE5', fg:'#065F46', txt:'📱 QR' },
+  'payout':                { bg:'#FEF3C7', fg:'#92400E', txt:'PY' },
+  'transfer':              { bg:'#FEE2E2', fg:'#991B1B', txt:'↗ Transf.' },
+  'transfer_cvu_received': { bg:'#D1FAE5', fg:'#065F46', txt:'↙ CVU' },
+  'balance-investments':   { bg:'#EDE9FE', fg:'#5B21B6', txt:'📈 Rend.' },
+  'taxes':                 { bg:'#F1F5F9', fg:'#475569', txt:'🏛 Imp.' },
+  'qr_pagador_peya':       { bg:'#D1FAE5', fg:'#065F46', txt:'📱 QR' },
 };
 
 function _renderPYRow(m) {
+  const vinculado  = !!(m.facturaIds?.length);
+  const interna    = !!m.esInterna;
+  const gfVinc     = !!m.gastoFijoId;
+  const sueldoVinc = !!m.sueldoId;
+  const excluido   = vinculado || interna || gfVinc || sueldoVinc;
+
+  const facVincs = vinculado ? facturas.filter(f => m.facturaIds.includes(f.id)) : [];
+  const facVinc  = facVincs[0] || null;
+  const provVinc = facVinc ? (proveedores.find(p => p.id === facVinc.proveedorId)?.nombre || '') : '';
+  const gfNombre = gfVinc ? (gastosFijos.find(g => g.id === m.gastoFijoId)?.servicio || 'GF') : '';
+
+  const rowBg = vinculado  ? 'background:#F0FDF4'
+              : interna    ? 'background:#F1F5F9'
+              : gfVinc     ? 'background:#FAF5FF'
+              : sueldoVinc ? 'background:#ECFDF5'
+              : m.gasto==='H' ? 'background:#FFF7ED'
+              : m.gasto==='L' ? 'background:#F0F9FF'
+              : m.gasto==='D' ? 'background:#FEFCE8' : '';
+
+  const badge = vinculado
+    ? (facVincs.length > 1
+        ? `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;font-weight:700">✓ ${facVincs.length} facturas</span>`
+        : `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;font-weight:700">✓ ${provVinc}${facVinc?.nroBoleta?' · N°'+facVinc.nroBoleta:''}</span>`)
+    : interna    ? `<span style="font-size:11px;background:#E2E8F0;color:#475569;padding:2px 8px;border-radius:999px;font-weight:700">↔ Interna</span>`
+    : gfVinc     ? `<span style="font-size:11px;background:#EDE9FE;color:#5B21B6;padding:2px 8px;border-radius:999px;font-weight:700">GF · ${gfNombre}</span>`
+    : sueldoVinc ? `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;font-weight:700">👤 ${sueldos.find(s=>s.id===m.sueldoId)?.empleado||'Sueldo'}</span>`
+    : m.gasto==='H' ? `<span style="font-size:11px;background:#FED7AA;color:#9A3412;padding:2px 8px;border-radius:999px;font-weight:700">H</span>`
+    : m.gasto==='L' ? `<span style="font-size:11px;background:#BAE6FD;color:#0C4A6E;padding:2px 8px;border-radius:999px;font-weight:700">L</span>`
+    : m.gasto==='D' ? `<span style="font-size:11px;background:#FEF08A;color:#713F12;padding:2px 8px;border-radius:999px;font-weight:700">D</span>` : '';
+
   const sb = _PY_SOURCE_BADGE[m.source] || { bg:'var(--surface2)', fg:'var(--ink2)', txt: m.source || '—' };
   const sourceBadge = `<span style="font-size:10px;background:${sb.bg};color:${sb.fg};padding:1px 7px;border-radius:999px;font-weight:700;white-space:nowrap">${sb.txt}</span>`;
-  const contactoBadge = m.contacto ? `<span style="font-size:11px;color:var(--ink3);margin-left:4px">${m.contacto}</span>` : '';
-  return `<tr>
-    <td style="color:var(--ink2);font-size:12px">${m.fecha}${m.hora ? '<br><span style="font-size:10px;color:var(--ink3)">' + m.hora + '</span>' : ''}</td>
-    <td style="font-size:13px">${sourceBadge} ${m.descripcion || '—'} ${contactoBadge}</td>
-    <td style="text-align:right;font-family:var(--mono)">${pesos(m.monto)}</td>
+  const contacto = m.contacto ? ` <span style="font-size:11px;color:var(--ink3)">${m.contacto}</span>` : '';
+
+  const accionMenu = vinculado
+    ? `<button class="row-menu__item" onclick="_desvincularPY('${m.id}')">↩ Desvincular boleta</button>`
+    : gfVinc
+      ? `<button class="row-menu__item" onclick="_desvincularGFPY('${m.id}')">↩ Desvincular GF</button>`
+      : sueldoVinc
+        ? `<button class="row-menu__item" onclick="_desvincularSueldoPY('${m.id}')">↩ Desvincular sueldo</button>`
+        : interna
+          ? `<button class="row-menu__item" onclick="_toggleInternaPY('${m.id}')">↔ Desmarcar interna</button>`
+          : `<button class="row-menu__item" onclick="_toggleInternaPY('${m.id}')">↔ Marcar interna</button>
+             <button class="row-menu__item" onclick="_abrirVincularPY('${m.id}')">🔗 Vincular boleta</button>
+             <button class="row-menu__item" onclick="_abrirVincularGFPY('${m.id}')">📋 Vincular GF</button>
+             <button class="row-menu__item" onclick="_abrirVincularSueldoPY('${m.id}')">👤 Vincular sueldo</button>`;
+
+  const gastoMenu = !excluido ? `
+    <button class="row-menu__item" onclick="_setGastoPY('${m.id}','H')" style="${m.gasto==='H'?'color:#9A3412;font-weight:700':''}">H — Hernan</button>
+    <button class="row-menu__item" onclick="_setGastoPY('${m.id}','L')" style="${m.gasto==='L'?'color:#0C4A6E;font-weight:700':''}">L — Local</button>
+    <button class="row-menu__item" onclick="_setGastoPY('${m.id}','D')" style="${m.gasto==='D'?'color:#713F12;font-weight:700':''}">D — Depósito</button>` : '';
+
+  return `<tr style="${rowBg}">
+    <td style="color:var(--ink2);font-size:12px">${m.fecha}${m.hora?`<br><span style="font-size:10px;color:var(--ink3)">${m.hora}</span>`:''}
+    </td>
+    <td style="font-size:13px;${excluido?'color:var(--ink3)':''}">${sourceBadge} ${m.descripcion||'—'}${contacto} ${badge}</td>
+    <td style="text-align:right;font-family:var(--mono);${excluido?'text-decoration:line-through;color:var(--ink3)':''}">${pesos(m.monto)}</td>
     <td style="text-align:right;white-space:nowrap;padding:6px 8px">
       <div style="display:flex;align-items:center;justify-content:flex-end;gap:4px">
         <button onclick="_editarDescPY('${m.id}')" title="Editar descripción" style="background:none;border:1px solid var(--border);border-radius:6px;cursor:pointer;padding:3px 7px;font-size:13px;color:var(--ink2)">✎</button>
         <button onclick="_borrarPY('${m.id}')" title="Eliminar" style="background:none;border:1px solid var(--border);border-radius:6px;cursor:pointer;padding:3px 7px;font-size:13px;color:var(--danger)">✕</button>
+        <details class="row-menu" data-row-menu>
+          <summary title="Más acciones">⋯</summary>
+          <div class="row-menu__panel">
+            ${gastoMenu}
+            ${accionMenu}
+          </div>
+        </details>
       </div>
     </td>
   </tr>`;
