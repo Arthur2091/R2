@@ -1226,6 +1226,10 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
           <input type="file" accept=".xlsx,.xls" style="display:none" onchange="importGalicia(event);_closeImportDropdown()">
         </label>
         <label style="display:flex;align-items:center;gap:8px;padding:8px 14px;cursor:pointer;font-size:13px" onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background=''">
+          Pedidos Ya CSV
+          <input type="file" accept=".csv" style="display:none" onchange="importPedidosYa(event);_closeImportDropdown()">
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;padding:8px 14px;cursor:pointer;font-size:13px" onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background=''">
           Forma de cobro
           <input type="file" accept=".xlsx,.xls" style="display:none" onchange="importFormaCobro(event);_closeImportDropdown()">
         </label>
@@ -1240,6 +1244,7 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
         <div style="border-top:1px solid var(--border);margin:4px 0"></div>
         <button style="display:flex;width:100%;text-align:left;align-items:center;gap:8px;padding:8px 14px;font-size:13px;background:none;border:none;cursor:pointer;color:var(--danger)" onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background=''" onclick="_borrarMPmes();_closeImportDropdown()">Borrar MP del mes</button>
         <button style="display:flex;width:100%;text-align:left;align-items:center;gap:8px;padding:8px 14px;font-size:13px;background:none;border:none;cursor:pointer;color:var(--danger)" onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background=''" onclick="_borrarGalMes();_closeImportDropdown()">Borrar Galicia del mes</button>
+        <button style="display:flex;width:100%;text-align:left;align-items:center;gap:8px;padding:8px 14px;font-size:13px;background:none;border:none;cursor:pointer;color:var(--danger)" onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background=''" onclick="_borrarPYMes();_closeImportDropdown()">Borrar Pedidos Ya del mes</button>
       </div>
     </div>
 
@@ -1337,6 +1342,22 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
       <div class="section-total" id="totalGaliciaIngresos" style="color:var(--accent)"></div>
     </div>
     <div id="secGaliciaIngresosBody" class="contable-section-body" style="display:none"></div>
+  </div>
+
+  <div class="contable-section" id="secPYEgresos">
+    <div class="contable-section-header" onclick="toggleSection('secPYEgresosBody')">
+      <h3>Egresos — Pedidos Ya</h3>
+      <div class="section-total" id="totalPYEgresos" style="color:var(--danger)"></div>
+    </div>
+    <div id="secPYEgresosBody" class="contable-section-body" style="display:none"></div>
+  </div>
+
+  <div class="contable-section" id="secPYIngresos">
+    <div class="contable-section-header" onclick="toggleSection('secPYIngresosBody')">
+      <h3>Ingresos — Pedidos Ya</h3>
+      <div class="section-total" id="totalPYIngresos" style="color:var(--accent)"></div>
+    </div>
+    <div id="secPYIngresosBody" class="contable-section-body" style="display:none"></div>
   </div>
 
   <div class="contable-section" id="secGaliciaRevisar" style="display:none">
@@ -6523,6 +6544,7 @@ let mpIngMovs      = [];
 let mpMovs       = [];
 let galiciaMovs        = [];
 let galiciaParaRevisar = [];
+let pedidosYaMovs      = [];
 let _sortMP     = { field: 'fecha', dir: -1 };
 let _sortGal    = { field: 'fecha', dir: -1 };
 let _sortGalIng = { field: 'fecha', dir: -1 };
@@ -6563,6 +6585,13 @@ function _persistGal() {
   _db.collection('data').doc('contable_gal').set({ items: galiciaMovs })
     .then(() => _syncChip('ok')).catch(e => { console.warn('write error: contable_gal', e.message); _syncChip('error'); });
 }
+function _persistPY() {
+  if (_syncPaused) { _syncChip('paused'); return; }
+  if (!_fbLoaded) { _pendingWrites.add(_persistPY); _syncChip('syncing'); return; }
+  _syncChip('syncing');
+  _db.collection('data').doc('contable_py').set({ items: pedidosYaMovs })
+    .then(() => _syncChip('ok')).catch(e => { console.warn('write error: contable_py', e.message); _syncChip('error'); });
+}
 function _persistGalRevisar() {
   if (_syncPaused) { _syncChip('paused'); return; }
   if (!_fbLoaded) { _pendingWrites.add(_persistGalRevisar); _syncChip('syncing'); return; }
@@ -6599,7 +6628,7 @@ function persistContable() {
   Promise.all(writes).then(() => _syncChip('ok')).catch(e => { console.warn('Firebase write error: contable', e.message); _syncChip('error'); });
 }
 function hydrateContable() {
-  ventas = []; sueldos = []; otrosEgresos = []; gastosFijos = []; mpMovs = []; mpIngMovs = []; galiciaMovs = []; galiciaParaRevisar = []; productosRubros = {..._RUBROS_DEFAULT};
+  ventas = []; sueldos = []; otrosEgresos = []; gastosFijos = []; mpMovs = []; mpIngMovs = []; galiciaMovs = []; galiciaParaRevisar = []; pedidosYaMovs = []; productosRubros = {..._RUBROS_DEFAULT};
 }
 
 function initContableView() {
@@ -8303,6 +8332,47 @@ function renderContable() {
         <td></td>
       </tr></tbody></table>`;
   }
+
+  // ── PEDIDOS YA ──
+  const pyPeriod    = pedidosYaMovs.filter(m => inPeriod(m.fecha));
+  const pyEgresos   = pyPeriod.filter(m => !m.esIngreso);
+  const pyIngresos  = pyPeriod.filter(m => m.esIngreso);
+  const totalPYEgr  = pyEgresos.reduce((s, m) => s + (m.monto || 0), 0);
+  const totalPYIng  = pyIngresos.reduce((s, m) => s + (m.monto || 0), 0);
+
+  document.getElementById('totalPYEgresos').textContent = totalPYEgr ? pesos(totalPYEgr) : '';
+  document.getElementById('totalPYIngresos').textContent = totalPYIng ? pesos(totalPYIng) : '';
+
+  const _renderPYTabla = (movs, sort, sortFn, totalMovs) => {
+    if (!movs.length) return '';
+    const sorted = [...movs].sort((a, b) => {
+      const va = a[sort.field] ?? ''; const vb = b[sort.field] ?? '';
+      return sort.dir * (typeof va === 'number' ? va - vb : String(va).localeCompare(String(vb)));
+    });
+    const mkTh = (f, lbl, align) => {
+      const active = sort.field === f;
+      const arrow  = active ? (sort.dir === -1 ? ' ↓' : ' ↑') : '';
+      return `<th onclick="${sortFn}('${f}')" style="${align?'text-align:right;':''}cursor:pointer;user-select:none;${active?'color:var(--ink)':'color:var(--ink2)'}">${lbl}${arrow}</th>`;
+    };
+    return `<table><thead><tr>
+      ${mkTh('fecha','Fecha',false)}${mkTh('descripcion','Descripción',false)}${mkTh('monto','Monto',true)}
+      <th></th></tr></thead><tbody>
+      ${sorted.map(m => _renderPYRow(m)).join('')}
+      <tr style="font-weight:600;background:var(--surface2)">
+        <td colspan="2">${movs.length} movimiento${movs.length!==1?'s':''}</td>
+        <td style="text-align:right;font-family:var(--mono)">${pesos(totalMovs)}</td>
+        <td></td>
+      </tr>
+    </tbody></table>`;
+  };
+
+  document.getElementById('secPYEgresosBody').innerHTML = !pyEgresos.length
+    ? `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin egresos Pedidos Ya para este período.<br><span style="font-size:12px">Usá "Pedidos Ya CSV" para cargar el extracto.</span></div>`
+    : _renderPYTabla(pyEgresos, _sortPY, '_setSortPY', totalPYEgr);
+
+  document.getElementById('secPYIngresosBody').innerHTML = !pyIngresos.length
+    ? `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin ingresos Pedidos Ya para este período.</div>`
+    : _renderPYTabla(pyIngresos, _sortPYIng, '_setSortPYIng', totalPYIng);
 
   // ── FORMA DE COBRO ──
   const fcPeriod = formaCobroMovs.filter(m => inPeriod(`${m.periodo}-01`));
@@ -11579,6 +11649,186 @@ function _arcaAltaProveedor(cuit) {
   renderProveedorFacturas(prov.id, 'fact');
 }
 
+/* ── PEDIDOS YA ─────────────────────────────────────────────────── */
+let _sortPY    = { field: 'fecha', dir: -1 };
+let _sortPYIng = { field: 'fecha', dir: -1 };
+
+function _parseCSVPY(text) {
+  const lines = text.split(/\r?\n/);
+  const result = [];
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const cols = [];
+    let cur = '', inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === '"') { inQ = !inQ; }
+      else if (line[i] === ',' && !inQ) { cols.push(cur); cur = ''; }
+      else { cur += line[i]; }
+    }
+    cols.push(cur);
+    result.push(cols);
+  }
+  return result;
+}
+
+function importPedidosYa(e) {
+  const file = e.target.files[0]; if (!file) return; e.target.value = '';
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const rows = _parseCSVPY(ev.target.result);
+      if (rows.length < 2) { toast('Archivo vacío', 'error'); return; }
+
+      const hdrs = rows[0].map(h => h.trim().toLowerCase()
+        .normalize('NFD').replace(/[̀-ͯ]/g, ''));
+      const col = k => hdrs.findIndex(h => h === k);
+      const iId     = col('id');
+      const iDesc   = col('descripcion');
+      const iBal    = col('balance');
+      const iMonto  = col('monto');
+      const iEst    = col('estado');
+      const iFecha  = col('fecha operacion');
+      const iCont   = col('nombre de contacto');
+      const iSource = col('source');
+
+      if (iId < 0 || iMonto < 0 || iFecha < 0) { toast('Formato no reconocido', 'error'); return; }
+
+      const existentes = new Set(pedidosYaMovs.map(m => m.id));
+      let added = 0;
+
+      rows.slice(1).forEach(r => {
+        const estado = (r[iEst] || '').trim().toUpperCase();
+        if (estado && estado !== 'APROBADA') return;
+
+        const csvId  = (r[iId] || '').trim();
+        const id     = `py-${csvId}`;
+        if (existentes.has(id)) return;
+
+        const montoRaw = parseFloat((r[iMonto] || '').replace(',', '.'));
+        if (!isFinite(montoRaw) || montoRaw === 0) return;
+
+        // Fecha: "D/M/YYYY, HH:MM:SS"
+        const fechaRaw = (r[iFecha] || '').trim();
+        const fMatch = fechaRaw.match(/(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s*(\d{2}:\d{2})/);
+        if (!fMatch) return;
+        const fecha = `${fMatch[3]}-${fMatch[2].padStart(2,'0')}-${fMatch[1].padStart(2,'0')}`;
+        const hora  = fMatch[4];
+
+        const descripcion = (r[iDesc] || '').trim();
+        const source      = (r[iSource] || '').trim();
+        const contacto    = (r[iCont] || '').trim();
+        const balance     = parseFloat((r[iBal] || '').replace(',', '.')) || 0;
+
+        pedidosYaMovs.push({
+          id, fecha, hora, descripcion, source, contacto, balance,
+          monto: Math.abs(montoRaw),
+          esIngreso: montoRaw > 0,
+        });
+        existentes.add(id);
+        added++;
+      });
+
+      if (!added) { toast('No hay movimientos nuevos para importar', 'info'); return; }
+      _persistPY();
+      renderContable();
+      toast(`${added} movimiento${added !== 1 ? 's' : ''} de Pedidos Ya importado${added !== 1 ? 's' : ''}`, 'success');
+    } catch(err) { toast('Error: ' + err.message, 'error'); }
+  };
+  reader.readAsText(file, 'utf-8');
+}
+
+function _borrarPY(id) {
+  pedidosYaMovs = pedidosYaMovs.filter(m => m.id !== id);
+  _persistPY(); renderContable();
+}
+
+function _borrarPYMes() {
+  const anio = parseInt(document.getElementById('contableAnio')?.value);
+  const mes  = parseInt(document.getElementById('contableMes')?.value);
+  if (isNaN(anio) || isNaN(mes)) return;
+  const periodo = `${anio}-${String(mes + 1).padStart(2,'0')}`;
+  const del = pedidosYaMovs.filter(m => m.fecha?.startsWith(periodo));
+  if (!del.length) { toast('Sin movimientos PY en este período', 'info'); return; }
+  if (!confirm(`¿Borrar ${del.length} movimientos de Pedidos Ya de ${periodo}?`)) return;
+  pedidosYaMovs = pedidosYaMovs.filter(m => !m.fecha?.startsWith(periodo));
+  _persistPY(); renderContable();
+  toast(`${del.length} movimientos eliminados`, 'success');
+}
+
+function _borrarTodoPY() {
+  if (!pedidosYaMovs.length) return;
+  if (!confirm(`¿Borrar los ${pedidosYaMovs.length} movimientos de Pedidos Ya?`)) return;
+  pedidosYaMovs = [];
+  _persistPY(); renderContable();
+  toast('Movimientos Pedidos Ya eliminados', 'success');
+}
+
+function _editarDescPY(id) {
+  const m = pedidosYaMovs.find(x => x.id === id); if (!m) return;
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="overlay open" id="editDescPYModal" style="display:flex">
+      <div class="modal" style="max-width:480px">
+        <h2>Editar descripción</h2>
+        <p class="modal-sub">${m.fecha}${m.hora ? ' ' + m.hora : ''} · ${pesos(m.monto)}</p>
+        <input id="editDescPYInput" class="input" style="margin-top:12px;width:100%" value="${(m.descripcion||'').replace(/"/g,'&quot;')}">
+        <div class="modal-actions" style="margin-top:14px">
+          <button class="btn btn-outline" onclick="document.getElementById('editDescPYModal').remove()">Cancelar</button>
+          <button class="btn btn-primary" onclick="_guardarDescPY('${id}')">Guardar</button>
+        </div>
+      </div>
+    </div>`);
+  const inp = document.getElementById('editDescPYInput');
+  inp.focus(); inp.select();
+  inp.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') _guardarDescPY(id);
+    if (ev.key === 'Escape') document.getElementById('editDescPYModal')?.remove();
+  });
+  _makeDraggable(document.getElementById('editDescPYModal'));
+}
+
+function _guardarDescPY(id) {
+  const m = pedidosYaMovs.find(x => x.id === id); if (!m) return;
+  m.descripcion = document.getElementById('editDescPYInput').value.trim();
+  document.getElementById('editDescPYModal')?.remove();
+  _persistPY(); renderContable();
+  toast('Descripción actualizada', 'success');
+}
+
+function _setSortPY(field) {
+  if (_sortPY.field === field) _sortPY.dir *= -1; else { _sortPY.field = field; _sortPY.dir = -1; }
+  renderContable();
+}
+function _setSortPYIng(field) {
+  if (_sortPYIng.field === field) _sortPYIng.dir *= -1; else { _sortPYIng.field = field; _sortPYIng.dir = -1; }
+  renderContable();
+}
+
+const _PY_SOURCE_BADGE = {
+  'payout':                 { bg:'#FEF3C7', fg:'#92400E', txt:'PY' },
+  'transfer':               { bg:'#FEE2E2', fg:'#991B1B', txt:'↗ Transf.' },
+  'transfer_cvu_received':  { bg:'#D1FAE5', fg:'#065F46', txt:'↙ CVU' },
+  'balance-investments':    { bg:'#EDE9FE', fg:'#5B21B6', txt:'📈 Rend.' },
+  'taxes':                  { bg:'#F1F5F9', fg:'#475569', txt:'🏛 Imp.' },
+  'qr_pagador_peya':        { bg:'#D1FAE5', fg:'#065F46', txt:'📱 QR' },
+};
+
+function _renderPYRow(m) {
+  const sb = _PY_SOURCE_BADGE[m.source] || { bg:'var(--surface2)', fg:'var(--ink2)', txt: m.source || '—' };
+  const sourceBadge = `<span style="font-size:10px;background:${sb.bg};color:${sb.fg};padding:1px 7px;border-radius:999px;font-weight:700;white-space:nowrap">${sb.txt}</span>`;
+  const contactoBadge = m.contacto ? `<span style="font-size:11px;color:var(--ink3);margin-left:4px">${m.contacto}</span>` : '';
+  return `<tr>
+    <td style="color:var(--ink2);font-size:12px">${m.fecha}${m.hora ? '<br><span style="font-size:10px;color:var(--ink3)">' + m.hora + '</span>' : ''}</td>
+    <td style="font-size:13px">${sourceBadge} ${m.descripcion || '—'} ${contactoBadge}</td>
+    <td style="text-align:right;font-family:var(--mono)">${pesos(m.monto)}</td>
+    <td style="text-align:right;white-space:nowrap;padding:6px 8px">
+      <div style="display:flex;align-items:center;justify-content:flex-end;gap:4px">
+        <button onclick="_editarDescPY('${m.id}')" title="Editar descripción" style="background:none;border:1px solid var(--border);border-radius:6px;cursor:pointer;padding:3px 7px;font-size:13px;color:var(--ink2)">✎</button>
+        <button onclick="_borrarPY('${m.id}')" title="Eliminar" style="background:none;border:1px solid var(--border);border-radius:6px;cursor:pointer;padding:3px 7px;font-size:13px;color:var(--danger)">✕</button>
+      </div>
+    </td>
+  </tr>`;
+}
+
 /* ── IMPORT INSUMOS DESDE EXCEL ─────────────────────────────────── */
 async function importarInsumosExcel(input) {
   const file = input.files[0];
@@ -14141,6 +14391,9 @@ async function _fbLoad(retry = 0) {
           break;
         case 'contable_gal_revisar':
           if (d.items?.length) galiciaParaRevisar = d.items;
+          break;
+        case 'contable_py':
+          if (d.items?.length) pedidosYaMovs = d.items;
           break;
         case 'config':
           if (d.rubros?.length)  { _customRubros = d.rubros; localStorage.setItem('cons_rubros', JSON.stringify(_customRubros)); }
