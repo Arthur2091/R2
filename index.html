@@ -7993,72 +7993,48 @@ function renderContable() {
     .reduce((s, m) => s + (m.monto || 0), 0);
 
   document.getElementById('totalSueldos').textContent = pesos(totalSueldos);
-  // ── SECCIÓN POR EMPLEADO ──
+
   const _allMovsVinc = [
     ...mpMovs.filter(m => m.sueldoId).map(m => ({...m, _src:'mp'})),
     ...galiciaMovs.filter(m => m.sueldoId).map(m => ({...m, _src:'gal'})),
     ...pedidosYaMovs.filter(m => m.sueldoId).map(m => ({...m, _src:'py'})),
   ];
-  const _empNombres = [...new Set(sueldos.map(s => s.empleado))].sort();
-  const _empSection = _empNombres.length === 0 ? '' : `
-    <div style="border-top:2px solid var(--border);margin-top:16px;padding-top:14px">
-      <div style="font-size:11px;font-weight:700;color:var(--ink2);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Detalle por empleado</div>
-      ${_empNombres.map(nombre => {
-        const datosEmp  = sueldos.filter(s => s.empleado === nombre);
-        const refDatos  = datosEmp.slice().sort((a,b)=>b.mes.localeCompare(a.mes)).find(s=>s.cuit||s.cvu) || datosEmp[0];
-        const cuit = refDatos?.cuit || '';
-        const cvu  = refDatos?.cvu  || '';
-        const sueldoIds = new Set(datosEmp.map(s => s.id));
-        const txs = _allMovsVinc.filter(m => sueldoIds.has(m.sueldoId))
-          .sort((a,b) => b.fecha.localeCompare(a.fecha));
-        const safeId = nombre.replace(/\W+/g,'_');
-        const srcLabel = src => src==='mp' ? '💙 MP' : src==='gal' ? '🏦 Galicia' : '🟡 PY';
-        const totalEmp = txs.reduce((s,m)=>s+m.monto,0);
-        const detalle = txs.length === 0
-          ? `<div style="padding:8px 0;color:var(--ink3);font-size:12px">Sin movimientos vinculados</div>`
-          : `<table style="width:100%;font-size:12px;margin-top:6px"><thead><tr>
-              <th style="color:var(--ink2);font-weight:600;padding:4px 8px 4px 0;text-align:left">Fecha</th>
-              <th style="color:var(--ink2);font-weight:600;text-align:left">Fuente</th>
-              <th style="color:var(--ink2);font-weight:600;text-align:left">Concepto</th>
-              <th style="color:var(--ink2);font-weight:600;text-align:right">Monto</th>
-              <th style="color:var(--ink2);font-weight:600;text-align:left">Período</th>
-              <th></th>
-            </tr></thead><tbody>
-            ${txs.map(m => {
-              const s = sueldos.find(x => x.id === m.sueldoId);
-              const concepto = m.sueldoConcepto || 'Sueldo';
-              return `<tr>
-                <td style="padding:4px 8px 4px 0;color:var(--ink2)">${m.fecha}</td>
-                <td>${srcLabel(m._src)}</td>
-                <td style="font-weight:600;color:${concepto!=='Sueldo'?'#92400E':'var(--ink)'}">${concepto}</td>
-                <td style="text-align:right;font-family:var(--mono);color:var(--accent);font-weight:700">${pesos(m.monto)}</td>
-                <td style="color:var(--ink2)">${s?s.mes:'—'}</td>
-                <td><button class="btn btn-ghost btn-sm" style="font-size:11px;white-space:nowrap" onclick="_cambiarPeriodoSueldoMov('${m.id}','${m._src}')">↓ mes</button></td>
-              </tr>`;
-            }).join('')}
-            <tr style="font-weight:700;border-top:1px solid var(--border)">
-              <td colspan="3" style="padding:4px 0">Total recibido</td>
-              <td style="text-align:right;font-family:var(--mono);color:var(--accent)">${pesos(totalEmp)}</td>
-              <td colspan="2"></td>
-            </tr>
-          </tbody></table>`;
-        return `<div style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:8px;overflow:hidden">
-          <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;cursor:pointer;background:var(--surface2)" onclick="_toggleEmpDetalle('${safeId}')">
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <span id="empdetalle-btn-${safeId}" style="font-size:11px;color:var(--ink2)">▶</span>
-              <span style="font-weight:700;font-size:13px">${_h(nombre)}</span>
-              ${cuit?`<span style="font-size:11px;color:var(--ink2)">CUIT: ${cuit}</span>`:''}
-              ${cvu?`<span style="font-size:11px;font-family:var(--mono);color:var(--ink2)">CVU: ${cvu.slice(0,8)}…</span>`:''}
-            </div>
-            <span style="font-size:11px;color:var(--ink3);white-space:nowrap">${txs.length} mov. · ${pesos(totalEmp)}</span>
-          </div>
-          <div id="empdetalle-${safeId}" style="display:none;padding:10px 14px;background:var(--surface)">${detalle}</div>
-        </div>`;
+  const srcLabel = src => src==='mp' ? '💙 MP' : src==='gal' ? '🏦 Galicia' : '🟡 PY';
+
+  const _renderSueldoDetalle = s => {
+    const txs = _allMovsVinc.filter(m => m.sueldoId === s.id).sort((a,b) => a.fecha.localeCompare(b.fecha));
+    if (txs.length === 0)
+      return `<div style="padding:8px 0;color:var(--ink3);font-size:12px">Sin movimientos vinculados a este período</div>`;
+    const totalTxs = txs.reduce((acc,m) => acc + m.monto, 0);
+    return `<table style="width:100%;font-size:12px"><thead><tr>
+        <th style="color:var(--ink2);font-weight:600;padding:4px 8px 4px 0;text-align:left">Fecha</th>
+        <th style="color:var(--ink2);font-weight:600;text-align:left">Fuente</th>
+        <th style="color:var(--ink2);font-weight:600;text-align:left">Descripción</th>
+        <th style="color:var(--ink2);font-weight:600;text-align:left">Concepto</th>
+        <th style="color:var(--ink2);font-weight:600;text-align:right">Monto</th>
+        <th></th>
+      </tr></thead><tbody>
+      ${txs.map(m => {
+        const concepto = m.sueldoConcepto || 'Sueldo';
+        return `<tr>
+          <td style="padding:4px 8px 4px 0;color:var(--ink2);white-space:nowrap">${m.fecha}</td>
+          <td style="white-space:nowrap">${srcLabel(m._src)}</td>
+          <td style="color:var(--ink2);font-size:11px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_h(m.destino||m.descripcion||'')}</td>
+          <td style="font-weight:600;color:${concepto!=='Sueldo'?'#92400E':'var(--ink)'}">${concepto}</td>
+          <td style="text-align:right;font-family:var(--mono);color:var(--accent);font-weight:700;white-space:nowrap">${pesos(m.monto)}</td>
+          <td><button class="btn btn-ghost btn-sm" style="font-size:11px;white-space:nowrap" onclick="_cambiarPeriodoSueldoMov('${m.id}','${m._src}')">↓ mes</button></td>
+        </tr>`;
       }).join('')}
-    </div>`;
+      <tr style="font-weight:700;border-top:1px solid var(--border)">
+        <td colspan="4" style="padding:4px 0;color:var(--ink2)">Total</td>
+        <td style="text-align:right;font-family:var(--mono);color:var(--accent)">${pesos(totalTxs)}</td>
+        <td></td>
+      </tr>
+    </tbody></table>`;
+  };
 
   document.getElementById('secSueldosBody').innerHTML = sueldosPeriod.length === 0
-    ? `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin sueldos registrados. Usá "+ Sueldo".</div>${_empSection}`
+    ? `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin sueldos registrados. Usá "+ Sueldo".</div>`
     : `<table><thead><tr>
         <th style="cursor:pointer;user-select:none;${_sortSueldos.field==='empleado'?'color:var(--ink)':'color:var(--ink2)'}" onclick="_setSortSueldos('empleado')">Empleado${_sortSueldos.field==='empleado'?(_sortSueldos.dir===-1?' ↓':' ↑'):''}</th>
         <th style="text-align:right;cursor:pointer;user-select:none;${_sortSueldos.field==='monto'?'color:var(--ink)':'color:var(--ink2)'}" onclick="_setSortSueldos('monto')">Sueldo fijo${_sortSueldos.field==='monto'?(_sortSueldos.dir===-1?' ↓':' ↑'):''}</th>
@@ -8068,10 +8044,10 @@ function renderContable() {
         <th style="text-align:right;color:var(--ink2)">Diferencia</th>
         <th></th></tr></thead><tbody>
       ${_applySort(sueldosPeriod, _sortSueldos).map(s => {
-        const transf  = _transferPorSueldo(s.id);
-        const efect   = s.efectivo || 0;
+        const transf   = _transferPorSueldo(s.id);
+        const efect    = s.efectivo || 0;
         const cubierto = transf + efect;
-        const diff    = cubierto - (s.monto || 0);
+        const diff     = cubierto - (s.monto || 0);
         const diffColor = diff === 0 ? '#065F46' : diff > 0 ? '#1D4ED8' : '#DC2626';
         const diffStr = diff === 0
           ? `<span style="color:#065F46;font-weight:700">✓</span>`
@@ -8083,8 +8059,14 @@ function renderContable() {
         const cubiertoStr = cubierto > 0
           ? `<span style="font-family:var(--mono);font-weight:700;color:${cubierto>=(s.monto||0)?'#065F46':'var(--ink)'}">${pesos(cubierto)}</span>`
           : '—';
+        const txCount = _allMovsVinc.filter(m => m.sueldoId === s.id).length;
+        const toggleLabel = txCount > 0 ? `<span id="sueldodetalle-btn-${s.id}" style="font-size:10px;color:var(--ink3);cursor:pointer" onclick="event.stopPropagation();_toggleSueldoDetalle('${s.id}')">▶ ${txCount}</span>` : '';
         return `<tr>
-          <td>${_h(s.empleado)}${transf > 0 ? `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:1px 7px;border-radius:999px;font-weight:700;margin-left:6px">✓ extracto</span>` : ''}</td>
+          <td>
+            ${toggleLabel}
+            <span style="margin-left:${txCount>0?'6px':'0'}">${_h(s.empleado)}</span>
+            ${transf > 0 ? `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:1px 7px;border-radius:999px;font-weight:700;margin-left:6px">✓ extracto</span>` : ''}
+          </td>
           <td style="text-align:right;font-family:var(--mono)">${pesos(s.monto)}</td>
           <td style="text-align:right;font-family:var(--mono);color:${transf>0?'#065F46':'var(--ink3)'}">${transf > 0 ? pesos(transf) : '—'}</td>
           <td style="text-align:right">${efectBtn}</td>
@@ -8093,6 +8075,11 @@ function renderContable() {
           <td style="display:flex;gap:4px;align-items:center">
             <button class="btn btn-ghost btn-sm" style="color:var(--info)" onclick="openEditSueldo('${s.id}')">✎</button>
             <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="deleteSueldo('${s.id}')">✕</button>
+          </td>
+        </tr>
+        <tr id="sueldodetalle-${s.id}" style="display:none">
+          <td colspan="7" style="padding:4px 14px 12px 20px;background:var(--surface2)">
+            ${_renderSueldoDetalle(s)}
           </td>
         </tr>`;
       }).join('')}
@@ -8104,7 +8091,7 @@ function renderContable() {
         <td style="text-align:right;font-family:var(--mono)">${pesos(sueldosPeriod.reduce((s,x)=>s+_transferPorSueldo(x.id)+(x.efectivo||0),0))}</td>
         <td></td><td></td>
       </tr>
-    </tbody></table>${_empSection}`;
+    </tbody></table>`;
 
   // ── OTROS EGRESOS ──
   const otrosPeriod = otrosEgresos.filter(e => inPeriod(e.fecha));
@@ -9038,6 +9025,14 @@ function _matchEmpleadoPorMov(text, cuitNum) {
 function _toggleEmpDetalle(safeId) {
   const el  = document.getElementById('empdetalle-' + safeId);
   const btn = document.getElementById('empdetalle-btn-' + safeId);
+  if (!el) return;
+  const open = el.style.display !== 'none';
+  el.style.display = open ? 'none' : '';
+  if (btn) btn.textContent = open ? '▶' : '▼';
+}
+function _toggleSueldoDetalle(id) {
+  const el  = document.getElementById('sueldodetalle-' + id);
+  const btn = document.getElementById('sueldodetalle-btn-' + id);
   if (!el) return;
   const open = el.style.display !== 'none';
   el.style.display = open ? 'none' : '';
