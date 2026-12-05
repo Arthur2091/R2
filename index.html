@@ -1425,10 +1425,14 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
   <div class="modal">
     <h2 id="modalSueldoTitle">Nuevo Sueldo</h2>
     <input id="sId" type="hidden">
-    <div class="field"><label>Empleado</label><input id="sEmpleado" type="text" placeholder="Nombre"></div>
+    <div class="field"><label>Empleado</label><input id="sEmpleado" type="text" placeholder="Nombre" list="sEmpleadoList" oninput="_autoFillEmpleadoDatos()" autocomplete="off"><datalist id="sEmpleadoList"></datalist></div>
     <div class="row">
       <div class="field"><label>Mes/Año</label><input id="sMes" type="month"></div>
       <div class="field"><label>Monto</label><input id="sMonto" type="number" min="0" step="0.01" placeholder="0.00"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>CUIT</label><input id="sCuit" type="text" placeholder="20-12345678-9" autocomplete="off"></div>
+      <div class="field"><label>CVU</label><input id="sCvu" type="text" placeholder="22 dígitos" autocomplete="off" style="font-family:var(--mono);font-size:12px"></div>
     </div>
     <div class="modal-actions">
       <button class="btn btn-outline" onclick="closeModal('modalSueldo')">Cancelar</button>
@@ -7997,8 +8001,72 @@ function renderContable() {
     .reduce((s, m) => s + (m.monto || 0), 0);
 
   document.getElementById('totalSueldos').textContent = pesos(totalSueldos);
+  // ── SECCIÓN POR EMPLEADO ──
+  const _allMovsVinc = [
+    ...mpMovs.filter(m => m.sueldoId).map(m => ({...m, _src:'mp'})),
+    ...galiciaMovs.filter(m => m.sueldoId).map(m => ({...m, _src:'gal'})),
+    ...pedidosYaMovs.filter(m => m.sueldoId).map(m => ({...m, _src:'py'})),
+  ];
+  const _empNombres = [...new Set(sueldos.map(s => s.empleado))].sort();
+  const _empSection = _empNombres.length === 0 ? '' : `
+    <div style="border-top:2px solid var(--border);margin-top:16px;padding-top:14px">
+      <div style="font-size:11px;font-weight:700;color:var(--ink2);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Detalle por empleado</div>
+      ${_empNombres.map(nombre => {
+        const datosEmp  = sueldos.filter(s => s.empleado === nombre);
+        const refDatos  = datosEmp.slice().sort((a,b)=>b.mes.localeCompare(a.mes)).find(s=>s.cuit||s.cvu) || datosEmp[0];
+        const cuit = refDatos?.cuit || '';
+        const cvu  = refDatos?.cvu  || '';
+        const sueldoIds = new Set(datosEmp.map(s => s.id));
+        const txs = _allMovsVinc.filter(m => sueldoIds.has(m.sueldoId))
+          .sort((a,b) => b.fecha.localeCompare(a.fecha));
+        const safeId = nombre.replace(/\W+/g,'_');
+        const srcLabel = src => src==='mp' ? '💙 MP' : src==='gal' ? '🏦 Galicia' : '🟡 PY';
+        const totalEmp = txs.reduce((s,m)=>s+m.monto,0);
+        const detalle = txs.length === 0
+          ? `<div style="padding:8px 0;color:var(--ink3);font-size:12px">Sin movimientos vinculados</div>`
+          : `<table style="width:100%;font-size:12px;margin-top:6px"><thead><tr>
+              <th style="color:var(--ink2);font-weight:600;padding:4px 8px 4px 0;text-align:left">Fecha</th>
+              <th style="color:var(--ink2);font-weight:600;text-align:left">Fuente</th>
+              <th style="color:var(--ink2);font-weight:600;text-align:left">Concepto</th>
+              <th style="color:var(--ink2);font-weight:600;text-align:right">Monto</th>
+              <th style="color:var(--ink2);font-weight:600;text-align:left">Período</th>
+              <th></th>
+            </tr></thead><tbody>
+            ${txs.map(m => {
+              const s = sueldos.find(x => x.id === m.sueldoId);
+              const concepto = m.sueldoConcepto || 'Sueldo';
+              return `<tr>
+                <td style="padding:4px 8px 4px 0;color:var(--ink2)">${m.fecha}</td>
+                <td>${srcLabel(m._src)}</td>
+                <td style="font-weight:600;color:${concepto!=='Sueldo'?'#92400E':'var(--ink)'}">${concepto}</td>
+                <td style="text-align:right;font-family:var(--mono);color:var(--accent);font-weight:700">${pesos(m.monto)}</td>
+                <td style="color:var(--ink2)">${s?s.mes:'—'}</td>
+                <td><button class="btn btn-ghost btn-sm" style="font-size:11px;white-space:nowrap" onclick="_cambiarPeriodoSueldoMov('${m.id}','${m._src}')">↓ mes</button></td>
+              </tr>`;
+            }).join('')}
+            <tr style="font-weight:700;border-top:1px solid var(--border)">
+              <td colspan="3" style="padding:4px 0">Total recibido</td>
+              <td style="text-align:right;font-family:var(--mono);color:var(--accent)">${pesos(totalEmp)}</td>
+              <td colspan="2"></td>
+            </tr>
+          </tbody></table>`;
+        return `<div style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:8px;overflow:hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;cursor:pointer;background:var(--surface2)" onclick="_toggleEmpDetalle('${safeId}')">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <span id="empdetalle-btn-${safeId}" style="font-size:11px;color:var(--ink2)">▶</span>
+              <span style="font-weight:700;font-size:13px">${_h(nombre)}</span>
+              ${cuit?`<span style="font-size:11px;color:var(--ink2)">CUIT: ${cuit}</span>`:''}
+              ${cvu?`<span style="font-size:11px;font-family:var(--mono);color:var(--ink2)">CVU: ${cvu.slice(0,8)}…</span>`:''}
+            </div>
+            <span style="font-size:11px;color:var(--ink3);white-space:nowrap">${txs.length} mov. · ${pesos(totalEmp)}</span>
+          </div>
+          <div id="empdetalle-${safeId}" style="display:none;padding:10px 14px;background:var(--surface)">${detalle}</div>
+        </div>`;
+      }).join('')}
+    </div>`;
+
   document.getElementById('secSueldosBody').innerHTML = sueldosPeriod.length === 0
-    ? `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin sueldos registrados. Usá "+ Sueldo".</div>`
+    ? `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin sueldos registrados. Usá "+ Sueldo".</div>${_empSection}`
     : `<table><thead><tr>
         <th style="cursor:pointer;user-select:none;${_sortSueldos.field==='empleado'?'color:var(--ink)':'color:var(--ink2)'}" onclick="_setSortSueldos('empleado')">Empleado${_sortSueldos.field==='empleado'?(_sortSueldos.dir===-1?' ↓':' ↑'):''}</th>
         <th style="text-align:right;cursor:pointer;user-select:none;${_sortSueldos.field==='monto'?'color:var(--ink)':'color:var(--ink2)'}" onclick="_setSortSueldos('monto')">Sueldo fijo${_sortSueldos.field==='monto'?(_sortSueldos.dir===-1?' ↓':' ↑'):''}</th>
@@ -8044,7 +8112,7 @@ function renderContable() {
         <td style="text-align:right;font-family:var(--mono)">${pesos(sueldosPeriod.reduce((s,x)=>s+_transferPorSueldo(x.id)+(x.efectivo||0),0))}</td>
         <td></td><td></td>
       </tr>
-    </tbody></table>`;
+    </tbody></table>${_empSection}`;
 
   // ── OTROS EGRESOS ──
   const otrosPeriod = otrosEgresos.filter(e => inPeriod(e.fecha));
@@ -8123,13 +8191,15 @@ function renderContable() {
                 : `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;font-weight:700">✓ ${provVinc}${facVinc?.nroBoleta?' · N°'+facVinc.nroBoleta:''}</span>`)
             : interna ? `<span style="font-size:11px;background:#E2E8F0;color:#475569;padding:2px 8px;border-radius:999px;font-weight:700">↔ Interna</span>`
             : gfVinc ? `<span style="font-size:11px;background:#EDE9FE;color:#5B21B6;padding:2px 8px;border-radius:999px;font-weight:700">GF · ${gfNombre}</span>`
-            : sueldoVinc ? `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;font-weight:700">👤 ${sueldos.find(s=>s.id===m.sueldoId)?.empleado||'Sueldo'}</span>`
+            : sueldoVinc ? `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;font-weight:700">👤 ${sueldos.find(s=>s.id===m.sueldoId)?.empleado||'Sueldo'}${m.sueldoConcepto&&m.sueldoConcepto!=='Sueldo'?' · '+m.sueldoConcepto:''}</span>`
             : m.gasto === 'H' ? `<span style="font-size:11px;background:#FED7AA;color:#9A3412;padding:2px 8px;border-radius:999px;font-weight:700">H</span>`
             : m.gasto === 'L' ? `<span style="font-size:11px;background:#BAE6FD;color:#0C4A6E;padding:2px 8px;border-radius:999px;font-weight:700">L</span>`
             : m.gasto === 'D' ? `<span style="font-size:11px;background:#FEF08A;color:#713F12;padding:2px 8px;border-radius:999px;font-weight:700">D</span>` : '';
           const cuitEnDest  = (m.destino||'').match(/\d{10,11}/)?.[0] || null;
           const provMatch   = !excluido ? _matchProvPorMov(m.destino, cuitEnDest) : null;
           const provBadge   = provMatch ? `<span style="font-size:10px;background:#FEF3C7;color:#92400E;padding:1px 7px;border-radius:999px;font-weight:700">🏢 ${provMatch.nombre}</span>` : '';
+          const empMatchMP  = !excluido && !sueldoVinc ? _matchEmpleadoPorMov(m.destino, cuitEnDest) : null;
+          const empBadgeMP  = empMatchMP ? `<span style="font-size:10px;background:#D1FAE5;color:#065F46;padding:1px 7px;border-radius:999px;font-weight:700">👤 ${_h(empMatchMP.empleado)}</span>` : '';
           const accionMenuMP = vinculado
             ? `<button class="row-menu__item" onclick="_desvincularMP('${m.id}')">↩ Desvincular boleta</button>`
             : gfVinc
@@ -8148,7 +8218,7 @@ function renderContable() {
             <button class="row-menu__item${m.gasto==='D'?' row-menu__item--active':''}" onclick="_setGastoMP('${m.id}','D')" style="${m.gasto==='D'?'color:#713F12;font-weight:700':''}">D — Depósito</button>` : '';
           return `<tr style="${rowBg}">
             <td style="color:var(--ink2);font-size:12px">${m.fecha}</td>
-            <td style="font-size:13px;${excluido?'color:var(--ink3)':''}">${m.destino} ${badge} ${provBadge}</td>
+            <td style="font-size:13px;${excluido?'color:var(--ink3)':''}">${m.destino} ${badge} ${provBadge} ${empBadgeMP}</td>
             <td style="text-align:right;font-family:var(--mono);${excluido?'text-decoration:line-through;color:var(--ink3)':''}">${pesos(m.monto)}</td>
             <td style="text-align:right;white-space:nowrap;padding:6px 8px">
               <div style="display:flex;align-items:center;justify-content:flex-end;gap:4px">
@@ -8216,7 +8286,7 @@ function renderContable() {
                 : `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;font-weight:700">✓ ${provVinc}${facVinc?.nroBoleta?' · N°'+facVinc.nroBoleta:''}</span>`)
             : interna ? `<span style="font-size:11px;background:#E2E8F0;color:#475569;padding:2px 8px;border-radius:999px;font-weight:700">↔ Interna</span>`
             : gfVinc ? `<span style="font-size:11px;background:#EDE9FE;color:#5B21B6;padding:2px 8px;border-radius:999px;font-weight:700">GF · ${gfNombre}</span>`
-            : sueldoVinc ? `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;font-weight:700">👤 ${sueldos.find(s=>s.id===m.sueldoId)?.empleado||'Sueldo'}</span>`
+            : sueldoVinc ? `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;font-weight:700">👤 ${sueldos.find(s=>s.id===m.sueldoId)?.empleado||'Sueldo'}${m.sueldoConcepto&&m.sueldoConcepto!=='Sueldo'?' · '+m.sueldoConcepto:''}</span>`
             : m.gasto==='H' ? `<span style="font-size:11px;background:#FED7AA;color:#9A3412;padding:2px 8px;border-radius:999px;font-weight:700">H</span>`
             : m.gasto==='L' ? `<span style="font-size:11px;background:#BAE6FD;color:#0C4A6E;padding:2px 8px;border-radius:999px;font-weight:700">L</span>`
             : m.gasto==='D' ? `<span style="font-size:11px;background:#FEF08A;color:#713F12;padding:2px 8px;border-radius:999px;font-weight:700">D</span>` : '';
@@ -8228,6 +8298,8 @@ function renderContable() {
             : m.descripcion;
           const provMatch  = !excluido ? _matchProvPorMov(m.descripcion, cuitNum) : null;
           const provBadge  = provMatch ? `<span style="font-size:10px;background:#FEF3C7;color:#92400E;padding:1px 7px;border-radius:999px;font-weight:700">🏢 ${provMatch.nombre}</span>` : '';
+          const empMatchGal = !excluido && !sueldoVinc ? _matchEmpleadoPorMov(m.descripcion, cuitNum) : null;
+          const empBadgeGal = empMatchGal ? `<span style="font-size:10px;background:#D1FAE5;color:#065F46;padding:1px 7px;border-radius:999px;font-weight:700">👤 ${_h(empMatchGal.empleado)}</span>` : '';
           const accionMenuGal = vinculado
             ? `<button class="row-menu__item" onclick="_desvincularGal('${m.id}')">↩ Desvincular boleta</button>`
             : gfVinc
@@ -8246,7 +8318,7 @@ function renderContable() {
             <button class="row-menu__item" onclick="_setGastoGal('${m.id}','D')" style="${m.gasto==='D'?'color:#713F12;font-weight:700':''}">D — Depósito</button>` : '';
           return `<tr style="${rowBg}">
             <td style="color:var(--ink2);font-size:12px">${m.fecha}</td>
-            <td style="font-size:13px;${excluido?'color:var(--ink3)':''}">${descHtml} ${badge} ${provBadge}</td>
+            <td style="font-size:13px;${excluido?'color:var(--ink3)':''}">${descHtml} ${badge} ${provBadge} ${empBadgeGal}</td>
             <td style="text-align:right;font-family:var(--mono);${excluido?'text-decoration:line-through;color:var(--ink3)':''}">${pesos(m.monto)}</td>
             <td style="text-align:right;white-space:nowrap;padding:6px 8px">
               <div style="display:flex;align-items:center;justify-content:flex-end;gap:4px">
@@ -8791,23 +8863,50 @@ function _abrirVincularSueldoMP(mpId) {
   const m = mpMovs.find(x => x.id === mpId);
   if (!m) return;
   const periodo = m.fecha ? m.fecha.slice(0, 7) : null;
-  const lista = sueldos.filter(s => s.mes === periodo)
-    .sort((a, b) => Math.abs(a.monto - m.monto) - Math.abs(b.monto - m.monto));
+  const cuitEnDest = (m.destino||'').match(/\d{10,11}/)?.[0] || null;
+  const empMatch = _matchEmpleadoPorMov(m.destino, cuitEnDest);
+  const lista = sueldos.slice().sort((a, b) => {
+    const aMatch = empMatch && a.empleado === empMatch.empleado ? -1 : 0;
+    const bMatch = empMatch && b.empleado === empMatch.empleado ? -1 : 0;
+    if (aMatch !== bMatch) return aMatch - bMatch;
+    if (a.mes !== b.mes) return b.mes.localeCompare(a.mes);
+    return Math.abs(a.monto - m.monto) - Math.abs(b.monto - m.monto);
+  });
   const opcionesHtml = lista.length
     ? lista.map(s => {
-        const match = Math.round(s.monto) === Math.round(m.monto);
-        return `<button class="btn btn-outline" style="text-align:left;padding:10px 14px;width:100%;${match?'border-color:var(--accent)':''}" onclick="_vincularSueldoMP('${mpId}','${s.id}')">
-          <div style="font-weight:700;font-size:13px;color:var(--ink)">${s.empleado}</div>
-          <div style="font-size:11px;color:var(--ink2);margin-top:2px">${pesos(s.monto)}${match?' · <span style="color:var(--accent);font-weight:700">monto exacto</span>':''}</div>
+        const matchMonto = Math.round(s.monto) === Math.round(m.monto);
+        const isCurr = s.mes === periodo;
+        const isEmpMatch = empMatch && s.empleado === empMatch.empleado;
+        return `<button class="btn btn-outline" style="text-align:left;padding:10px 14px;width:100%;${isEmpMatch?'border-color:var(--info)':''}${matchMonto?';border-color:var(--accent)':''}" onclick="_vincularSueldoMP('${mpId}','${s.id}')">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="font-weight:700;font-size:13px">${_h(s.empleado)}</span>
+            <span style="font-size:11px;color:var(--ink2)">${s.mes}${isCurr?' · <span style="color:var(--info);font-weight:700">período actual</span>':''}</span>
+          </div>
+          <div style="font-size:11px;color:var(--ink2);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap">
+            <span>${pesos(s.monto)}${matchMonto?' · <span style="color:var(--accent);font-weight:700">monto exacto</span>':''}</span>
+            ${s.cuit?`<span>CUIT: ${s.cuit}</span>`:''}
+            ${s.cvu?`<span style="font-family:var(--mono)">${s.cvu.slice(0,8)}…</span>`:''}
+            ${isEmpMatch?`<span style="color:var(--info);font-weight:700">👤 CVU/CUIT detectado</span>`:''}
+          </div>
         </button>`;
       }).join('')
-    : `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin sueldos registrados para ${periodo}</div>`;
+    : `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin sueldos registrados</div>`;
   document.body.insertAdjacentHTML('beforeend', `
     <div class="overlay open" id="vincularSueldoMPModal" style="display:flex">
       <div class="modal" style="max-width:480px">
         <h2>Vincular a sueldo</h2>
-        <p class="modal-sub">${m.fecha} · ${m.destino} · <strong>${pesos(m.monto)}</strong></p>
-        <div style="display:flex;flex-direction:column;gap:6px;margin-top:14px;max-height:400px;overflow-y:auto">${opcionesHtml}</div>
+        <p class="modal-sub">${m.fecha} · ${_h(m.destino)} · <strong>${pesos(m.monto)}</strong></p>
+        <div style="display:flex;align-items:center;gap:10px;margin:12px 0 4px">
+          <label style="font-size:12px;font-weight:600;color:var(--ink2)">Concepto</label>
+          <select id="vincularSueldoConcepto_mp" style="border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:13px">
+            <option value="Sueldo">Sueldo</option>
+            <option value="Adelanto">Adelanto</option>
+            <option value="Aguinaldo">Aguinaldo</option>
+            <option value="Vacaciones">Vacaciones</option>
+            <option value="Otro">Otro</option>
+          </select>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:360px;overflow-y:auto">${opcionesHtml}</div>
         <div class="modal-actions" style="margin-top:14px">
           <button class="btn btn-outline" onclick="document.getElementById('vincularSueldoMPModal').remove()">Cancelar</button>
         </div>
@@ -8816,9 +8915,12 @@ function _abrirVincularSueldoMP(mpId) {
   _makeDraggable(document.getElementById('vincularSueldoMPModal'));
 }
 function _vincularSueldoMP(mpId, sueldoId) {
+  const concepto = document.getElementById('vincularSueldoConcepto_mp')?.value || 'Sueldo';
   document.getElementById('vincularSueldoMPModal')?.remove();
   const m = mpMovs.find(x => x.id === mpId); if (!m) return;
-  m.sueldoId = sueldoId; _persistMP(); renderContable();
+  m.sueldoId = sueldoId;
+  m.sueldoConcepto = concepto;
+  _persistMP(); renderContable();
   toast('Vinculado a sueldo', 'success');
 }
 function _desvincularSueldoMP(mpId) {
@@ -8830,23 +8932,51 @@ function _abrirVincularSueldoGal(galId) {
   const m = galiciaMovs.find(x => x.id === galId);
   if (!m) return;
   const periodo = m.fecha ? m.fecha.slice(0, 7) : null;
-  const lista = sueldos.filter(s => s.mes === periodo)
-    .sort((a, b) => Math.abs(a.monto - m.monto) - Math.abs(b.monto - m.monto));
+  const cuitM   = (m.descripcion||'').match(/(?:CU|NO)\s+(\d{8,11})/);
+  const cuitNum  = cuitM ? cuitM[1] : null;
+  const empMatch = _matchEmpleadoPorMov(m.descripcion, cuitNum);
+  const lista = sueldos.slice().sort((a, b) => {
+    const aMatch = empMatch && a.empleado === empMatch.empleado ? -1 : 0;
+    const bMatch = empMatch && b.empleado === empMatch.empleado ? -1 : 0;
+    if (aMatch !== bMatch) return aMatch - bMatch;
+    if (a.mes !== b.mes) return b.mes.localeCompare(a.mes);
+    return Math.abs(a.monto - m.monto) - Math.abs(b.monto - m.monto);
+  });
   const opcionesHtml = lista.length
     ? lista.map(s => {
-        const match = Math.round(s.monto) === Math.round(m.monto);
-        return `<button class="btn btn-outline" style="text-align:left;padding:10px 14px;width:100%;${match?'border-color:var(--accent)':''}" onclick="_vincularSueldoGal('${galId}','${s.id}')">
-          <div style="font-weight:700;font-size:13px;color:var(--ink)">${s.empleado}</div>
-          <div style="font-size:11px;color:var(--ink2);margin-top:2px">${pesos(s.monto)}${match?' · <span style="color:var(--accent);font-weight:700">monto exacto</span>':''}</div>
+        const matchMonto = Math.round(s.monto) === Math.round(m.monto);
+        const isCurr     = s.mes === periodo;
+        const isEmpMatch = empMatch && s.empleado === empMatch.empleado;
+        return `<button class="btn btn-outline" style="text-align:left;padding:10px 14px;width:100%;${isEmpMatch?'border-color:var(--info)':''}${matchMonto?';border-color:var(--accent)':''}" onclick="_vincularSueldoGal('${galId}','${s.id}')">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="font-weight:700;font-size:13px">${_h(s.empleado)}</span>
+            <span style="font-size:11px;color:var(--ink2)">${s.mes}${isCurr?' · <span style="color:var(--info);font-weight:700">período actual</span>':''}</span>
+          </div>
+          <div style="font-size:11px;color:var(--ink2);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap">
+            <span>${pesos(s.monto)}${matchMonto?' · <span style="color:var(--accent);font-weight:700">monto exacto</span>':''}</span>
+            ${s.cuit?`<span>CUIT: ${s.cuit}</span>`:''}
+            ${s.cvu?`<span style="font-family:var(--mono)">${s.cvu.slice(0,8)}…</span>`:''}
+            ${isEmpMatch?`<span style="color:var(--info);font-weight:700">👤 CVU/CUIT detectado</span>`:''}
+          </div>
         </button>`;
       }).join('')
-    : `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin sueldos registrados para ${periodo}</div>`;
+    : `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin sueldos registrados</div>`;
   document.body.insertAdjacentHTML('beforeend', `
     <div class="overlay open" id="vincularSueldoGalModal" style="display:flex">
       <div class="modal" style="max-width:480px">
         <h2>Vincular a sueldo</h2>
-        <p class="modal-sub">${m.fecha} · ${m.descripcion} · <strong>${pesos(m.monto)}</strong></p>
-        <div style="display:flex;flex-direction:column;gap:6px;margin-top:14px;max-height:400px;overflow-y:auto">${opcionesHtml}</div>
+        <p class="modal-sub">${m.fecha} · ${_h(m.descripcion)} · <strong>${pesos(m.monto)}</strong></p>
+        <div style="display:flex;align-items:center;gap:10px;margin:12px 0 4px">
+          <label style="font-size:12px;font-weight:600;color:var(--ink2)">Concepto</label>
+          <select id="vincularSueldoConcepto_gal" style="border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:13px">
+            <option value="Sueldo">Sueldo</option>
+            <option value="Adelanto">Adelanto</option>
+            <option value="Aguinaldo">Aguinaldo</option>
+            <option value="Vacaciones">Vacaciones</option>
+            <option value="Otro">Otro</option>
+          </select>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:360px;overflow-y:auto">${opcionesHtml}</div>
         <div class="modal-actions" style="margin-top:14px">
           <button class="btn btn-outline" onclick="document.getElementById('vincularSueldoGalModal').remove()">Cancelar</button>
         </div>
@@ -8855,9 +8985,12 @@ function _abrirVincularSueldoGal(galId) {
   _makeDraggable(document.getElementById('vincularSueldoGalModal'));
 }
 function _vincularSueldoGal(galId, sueldoId) {
+  const concepto = document.getElementById('vincularSueldoConcepto_gal')?.value || 'Sueldo';
   document.getElementById('vincularSueldoGalModal')?.remove();
   const m = galiciaMovs.find(x => x.id === galId); if (!m) return;
-  m.sueldoId = sueldoId; _persistGal(); renderContable();
+  m.sueldoId = sueldoId;
+  m.sueldoConcepto = concepto;
+  _persistGal(); renderContable();
   toast('Vinculado a sueldo', 'success');
 }
 function _desvincularSueldoGal(galId) {
@@ -8887,6 +9020,78 @@ function _matchProvPorMov(nombre, cuitNum) {
     return hits.length >= 2;
   }) || null;
 }
+function _matchEmpleadoPorMov(text, cuitNum) {
+  const empData = {};
+  sueldos.forEach(s => {
+    if (!empData[s.empleado] || s.cuit || s.cvu) {
+      if (!empData[s.empleado]) empData[s.empleado] = s;
+      else if (s.cuit || s.cvu) empData[s.empleado] = s;
+    }
+  });
+  const emps = Object.values(empData).filter(e => e.cuit || e.cvu);
+  if (!emps.length) return null;
+  if (cuitNum) {
+    const cl = String(cuitNum).replace(/\D/g,'');
+    const byCuit = emps.find(e => e.cuit && e.cuit.replace(/\D/g,'') === cl);
+    if (byCuit) return byCuit;
+  }
+  const cvuM = (text||'').match(/\b(\d{22})\b/);
+  if (cvuM) {
+    const byCvu = emps.find(e => e.cvu && e.cvu.replace(/\D/g,'') === cvuM[1]);
+    if (byCvu) return byCvu;
+  }
+  return null;
+}
+
+function _toggleEmpDetalle(safeId) {
+  const el  = document.getElementById('empdetalle-' + safeId);
+  const btn = document.getElementById('empdetalle-btn-' + safeId);
+  if (!el) return;
+  const open = el.style.display !== 'none';
+  el.style.display = open ? 'none' : '';
+  if (btn) btn.textContent = open ? '▶' : '▼';
+}
+
+function _cambiarPeriodoSueldoMov(movId, source) {
+  const movArr = source === 'mp' ? mpMovs : source === 'gal' ? galiciaMovs : pedidosYaMovs;
+  const m = movArr.find(x => x.id === movId);
+  if (!m) return;
+  const empleado = sueldos.find(s => s.id === m.sueldoId)?.empleado;
+  if (!empleado) return;
+  const opciones = sueldos.filter(s => s.empleado === empleado)
+    .sort((a,b) => b.mes.localeCompare(a.mes));
+  const opcionesHtml = opciones.map(s => `
+    <button class="btn btn-outline" style="text-align:left;padding:8px 14px;width:100%;${s.id===m.sueldoId?'border-color:var(--accent)':''}
+    " onclick="_asignarPeriodoSueldoMov('${movId}','${source}','${s.id}')">
+      <span style="font-weight:700">${s.mes}</span>
+      <span style="font-size:11px;color:var(--ink2);margin-left:8px">${pesos(s.monto)}</span>
+      ${s.id===m.sueldoId?`<span style="font-size:11px;color:var(--accent);margin-left:8px;font-weight:700">actual</span>`:''}
+    </button>`).join('');
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="overlay open" id="cambiarPeriodoModal" style="display:flex">
+      <div class="modal" style="max-width:420px">
+        <h2>Cambiar período</h2>
+        <p class="modal-sub">${m.fecha} · ${pesos(m.monto)} · ${_h(empleado)}</p>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:14px;max-height:360px;overflow-y:auto">${opcionesHtml}</div>
+        <div class="modal-actions" style="margin-top:14px">
+          <button class="btn btn-outline" onclick="document.getElementById('cambiarPeriodoModal').remove()">Cancelar</button>
+        </div>
+      </div>
+    </div>`);
+  _makeDraggable(document.getElementById('cambiarPeriodoModal'));
+}
+
+function _asignarPeriodoSueldoMov(movId, source, nuevoSueldoId) {
+  document.getElementById('cambiarPeriodoModal')?.remove();
+  const movArr    = source === 'mp' ? mpMovs : source === 'gal' ? galiciaMovs : pedidosYaMovs;
+  const persistFn = source === 'mp' ? _persistMP : source === 'gal' ? _persistGal : _persistPY;
+  const m = movArr.find(x => x.id === movId);
+  if (!m) return;
+  m.sueldoId = nuevoSueldoId;
+  persistFn(); renderContable();
+  toast('Período actualizado', 'success');
+}
+
 function _montoPagadoFactura(facturaId) {
   const sumMP  = mpMovs.filter(m => m.facturaIds?.includes(facturaId)).reduce((s, m) => s + (m.monto || 0), 0);
   const sumGal = galiciaMovs.filter(m => m.facturaIds?.includes(facturaId)).reduce((s, m) => s + (m.monto || 0), 0);
@@ -10365,22 +10570,48 @@ function importVentas(e) {
 }
 
 // ── SUELDOS ──
+function _autoFillEmpleadoDatos() {
+  const nombre = document.getElementById('sEmpleado').value.trim();
+  if (!nombre) return;
+  const existing = sueldos.filter(s => s.empleado === nombre && (s.cuit || s.cvu))
+    .sort((a, b) => b.mes.localeCompare(a.mes));
+  if (!existing.length) return;
+  const ref = existing[0];
+  const cuitEl = document.getElementById('sCuit');
+  const cvuEl  = document.getElementById('sCvu');
+  if (ref.cuit && cuitEl && !cuitEl.value) cuitEl.value = ref.cuit;
+  if (ref.cvu  && cvuEl  && !cvuEl.value)  cvuEl.value  = ref.cvu;
+}
+
+function _refreshEmpleadoDatalist() {
+  const dl = document.getElementById('sEmpleadoList');
+  if (!dl) return;
+  const nombres = [...new Set(sueldos.map(s => s.empleado))].sort();
+  dl.innerHTML = nombres.map(n => `<option value="${_h(n)}">`).join('');
+}
+
 function openNuevoSueldoModal() {
   document.getElementById('sId').value = '';
   document.getElementById('sEmpleado').value = '';
   document.getElementById('sMonto').value = '';
+  document.getElementById('sCuit').value = '';
+  document.getElementById('sCvu').value  = '';
   document.getElementById('modalSueldoTitle').textContent = 'Nuevo Sueldo';
+  _refreshEmpleadoDatalist();
   openModal('modalSueldo');
 }
 
 function openEditSueldo(id) {
   const s = sueldos.find(x => x.id === id);
   if (!s) return;
-  document.getElementById('sId').value = id;
+  document.getElementById('sId').value      = id;
   document.getElementById('sEmpleado').value = s.empleado;
-  document.getElementById('sMes').value = s.mes;
-  document.getElementById('sMonto').value = s.monto;
+  document.getElementById('sMes').value      = s.mes;
+  document.getElementById('sMonto').value    = s.monto;
+  document.getElementById('sCuit').value     = s.cuit || '';
+  document.getElementById('sCvu').value      = s.cvu  || '';
   document.getElementById('modalSueldoTitle').textContent = 'Editar Sueldo';
+  _refreshEmpleadoDatalist();
   openModal('modalSueldo');
 }
 
@@ -10389,25 +10620,31 @@ function saveSueldo() {
   const empleado = document.getElementById('sEmpleado').value.trim();
   const mes      = document.getElementById('sMes').value;
   const monto    = parseFloat(document.getElementById('sMonto').value);
+  const cuit     = document.getElementById('sCuit').value.trim();
+  const cvu      = document.getElementById('sCvu').value.trim();
   if (!empleado) { toast('Ingresá el nombre', 'error'); return; }
   if (!monto)    { toast('Ingresá el monto', 'error'); return; }
+  const datos = { empleado, mes, monto };
+  if (cuit) datos.cuit = cuit;
+  if (cvu)  datos.cvu  = cvu;
   if (id) {
     const s = sueldos.find(x => x.id === id);
     if (!s) return;
-    s.empleado = empleado;
-    s.mes = mes;
-    s.monto = monto;
-    _persistBase();
-    renderContable();
-    closeModal('modalSueldo');
-    toast('Sueldo actualizado', 'success');
+    Object.assign(s, datos);
   } else {
-    sueldos.push({ id: crypto.randomUUID(), empleado, mes, monto });
-    _persistBase();
-    renderContable();
-    closeModal('modalSueldo');
-    toast('Sueldo guardado', 'success');
+    sueldos.push({ id: crypto.randomUUID(), ...datos });
   }
+  // Propagar cuit/cvu a todos los registros del mismo empleado
+  if (cuit || cvu) {
+    sueldos.filter(s => s.empleado === empleado && s.id !== id).forEach(s => {
+      if (cuit) s.cuit = cuit;
+      if (cvu)  s.cvu  = cvu;
+    });
+  }
+  _persistBase();
+  renderContable();
+  closeModal('modalSueldo');
+  toast('Sueldo guardado', 'success');
 }
 function deleteSueldo(id) {
   sueldos = sueldos.filter(s => s.id !== id);
@@ -10436,7 +10673,12 @@ function _importarSueldosMesAnterior() {
   const ya_en_actual = new Set(sueldos.filter(s => s.mes === actual).map(s => s.empleado.toLowerCase().trim()));
   const nuevos = del_mes_ant.filter(s => !ya_en_actual.has(s.empleado.toLowerCase().trim()));
   if (!nuevos.length) { toast('Los empleados del mes anterior ya están cargados', 'info'); return; }
-  nuevos.forEach(s => sueldos.push({ id: crypto.randomUUID(), empleado: s.empleado, mes: actual, monto: s.monto }));
+  nuevos.forEach(s => {
+    const nuevo = { id: crypto.randomUUID(), empleado: s.empleado, mes: actual, monto: s.monto };
+    if (s.cuit) nuevo.cuit = s.cuit;
+    if (s.cvu)  nuevo.cvu  = s.cvu;
+    sueldos.push(nuevo);
+  });
   _persistBase();
   renderContable();
   toast(`${nuevos.length} empleado${nuevos.length !== 1 ? 's' : ''} importado${nuevos.length !== 1 ? 's' : ''} de ${anterior}`, 'success');
@@ -11827,24 +12069,49 @@ function _desvincularGFPY(id) {
 // ── VINCULAR SUELDO ──
 function _abrirVincularSueldoPY(pyId) {
   const m = pedidosYaMovs.find(x => x.id === pyId); if (!m) return;
-  const periodo = m.fecha ? m.fecha.slice(0, 7) : null;
-  const lista = sueldos.filter(s => s.mes === periodo)
-    .sort((a, b) => Math.abs(a.monto - m.monto) - Math.abs(b.monto - m.monto));
+  const periodo  = m.fecha ? m.fecha.slice(0, 7) : null;
+  const empMatch = _matchEmpleadoPorMov(m.descripcion, null);
+  const lista = sueldos.slice().sort((a, b) => {
+    const aM = empMatch && a.empleado === empMatch.empleado ? -1 : 0;
+    const bM = empMatch && b.empleado === empMatch.empleado ? -1 : 0;
+    if (aM !== bM) return aM - bM;
+    if (a.mes !== b.mes) return b.mes.localeCompare(a.mes);
+    return Math.abs(a.monto - m.monto) - Math.abs(b.monto - m.monto);
+  });
   const opcionesHtml = lista.length
     ? lista.map(s => {
-        const match = Math.round(s.monto) === Math.round(m.monto);
-        return `<button class="btn btn-outline" style="text-align:left;padding:10px 14px;width:100%;${match?'border-color:var(--accent)':''}" onclick="_vincularSueldoPY('${pyId}','${s.id}')">
-          <div style="font-weight:700;font-size:13px;color:var(--ink)">${s.empleado}</div>
-          <div style="font-size:11px;color:var(--ink2);margin-top:2px">${pesos(s.monto)}${match?' · <span style="color:var(--accent);font-weight:700">monto exacto</span>':''}</div>
+        const matchMonto = Math.round(s.monto) === Math.round(m.monto);
+        const isCurr     = s.mes === periodo;
+        const isEmpMatch = empMatch && s.empleado === empMatch.empleado;
+        return `<button class="btn btn-outline" style="text-align:left;padding:10px 14px;width:100%;${isEmpMatch?'border-color:var(--info)':''}${matchMonto?';border-color:var(--accent)':''}" onclick="_vincularSueldoPY('${pyId}','${s.id}')">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="font-weight:700;font-size:13px">${_h(s.empleado)}</span>
+            <span style="font-size:11px;color:var(--ink2)">${s.mes}${isCurr?' · <span style="color:var(--info);font-weight:700">período actual</span>':''}</span>
+          </div>
+          <div style="font-size:11px;color:var(--ink2);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap">
+            <span>${pesos(s.monto)}${matchMonto?' · <span style="color:var(--accent);font-weight:700">monto exacto</span>':''}</span>
+            ${s.cuit?`<span>CUIT: ${s.cuit}</span>`:''}
+            ${s.cvu?`<span style="font-family:var(--mono)">${s.cvu.slice(0,8)}…</span>`:''}
+          </div>
         </button>`;
       }).join('')
-    : `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin sueldos registrados para ${periodo}</div>`;
+    : `<div style="padding:20px;text-align:center;color:var(--ink3);font-size:13px">Sin sueldos registrados</div>`;
   document.body.insertAdjacentHTML('beforeend', `
     <div class="overlay open" id="vincularSueldoPYModal" style="display:flex">
       <div class="modal" style="max-width:480px">
         <h2>Vincular a sueldo</h2>
-        <p class="modal-sub">${m.fecha} · ${m.descripcion} · <strong>${pesos(m.monto)}</strong></p>
-        <div style="display:flex;flex-direction:column;gap:6px;margin-top:14px;max-height:400px;overflow-y:auto">${opcionesHtml}</div>
+        <p class="modal-sub">${m.fecha} · ${_h(m.descripcion)} · <strong>${pesos(m.monto)}</strong></p>
+        <div style="display:flex;align-items:center;gap:10px;margin:12px 0 4px">
+          <label style="font-size:12px;font-weight:600;color:var(--ink2)">Concepto</label>
+          <select id="vincularSueldoConcepto_py" style="border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:13px">
+            <option value="Sueldo">Sueldo</option>
+            <option value="Adelanto">Adelanto</option>
+            <option value="Aguinaldo">Aguinaldo</option>
+            <option value="Vacaciones">Vacaciones</option>
+            <option value="Otro">Otro</option>
+          </select>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:360px;overflow-y:auto">${opcionesHtml}</div>
         <div class="modal-actions" style="margin-top:14px">
           <button class="btn btn-outline" onclick="document.getElementById('vincularSueldoPYModal').remove()">Cancelar</button>
         </div>
@@ -11853,9 +12120,12 @@ function _abrirVincularSueldoPY(pyId) {
   _makeDraggable(document.getElementById('vincularSueldoPYModal'));
 }
 function _vincularSueldoPY(pyId, sueldoId) {
+  const concepto = document.getElementById('vincularSueldoConcepto_py')?.value || 'Sueldo';
   document.getElementById('vincularSueldoPYModal')?.remove();
   const m = pedidosYaMovs.find(x => x.id === pyId); if (!m) return;
-  m.sueldoId = sueldoId; _persistPY(); renderContable();
+  m.sueldoId = sueldoId;
+  m.sueldoConcepto = concepto;
+  _persistPY(); renderContable();
   toast('Vinculado a sueldo', 'success');
 }
 function _desvincularSueldoPY(id) {
