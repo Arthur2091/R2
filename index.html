@@ -1213,16 +1213,8 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
           <input type="file" accept=".xlsx,.xls" style="display:none" onchange="importVentas(event);_closeImportDropdown()">
         </label>
         <label style="display:flex;align-items:center;gap:8px;padding:8px 14px;cursor:pointer;font-size:13px" onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background=''">
-          Egresos MP
-          <input type="file" accept=".csv,.xlsx,.xls" style="display:none" onchange="importMP(event,'egreso');_closeImportDropdown()">
-        </label>
-        <label style="display:flex;align-items:center;gap:8px;padding:8px 14px;cursor:pointer;font-size:13px" onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background=''">
-          Ingresos MP
-          <input type="file" accept=".csv,.xlsx,.xls" style="display:none" onchange="importMP(event,'ingreso');_closeImportDropdown()">
-        </label>
-        <label style="display:flex;align-items:center;gap:8px;padding:8px 14px;cursor:pointer;font-size:13px" onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background=''">
-          Reporte MP
-          <input type="file" accept=".csv" style="display:none" onchange="importMPStandard(event);_closeImportDropdown()">
+          Importar MP
+          <input type="file" accept=".csv,.xlsx,.xls" style="display:none" onchange="importarMP(event);_closeImportDropdown()">
         </label>
         <label style="display:flex;align-items:center;gap:8px;padding:8px 14px;cursor:pointer;font-size:13px" onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background=''">
           Galicia
@@ -9685,6 +9677,152 @@ function importMP(e, tipo) {
       renderContable();
       const extra2 = tipo !== 'ingreso' && autoVinculados ? ` · ${autoVinculados} vinculados automáticamente` : '';
       toast(`${added} movimientos importados${extra2}`, added > 0 ? 'success' : 'info');
+    } catch(err) { toast('Error: ' + err.message, 'error'); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function importarMP(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = '';
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const text = new TextDecoder('utf-8').decode(new Uint8Array(ev.target.result)).replace(/^﻿/, '');
+      const lines = text.split(/\r?\n/).filter(l => l.trim());
+      const firstLine  = lines[0] || '';
+      const secondLine = lines[1] || '';
+      const esCSV_viejo    = lines.length > 1 && /\bdate\b/.test(firstLine) && /\bamount_ars\b/.test(firstLine);
+      const esCSV_nuevo    = lines.length > 1 && /fecha/i.test(firstLine) && (/monto/i.test(firstLine) || /importe/i.test(firstLine));
+      const esCSV_doble    = lines.length > 2 && firstLine.includes(';') && /fecha/i.test(secondLine) && /importe/i.test(secondLine);
+      const esCSV_standard = lines.length > 1 && /TRANSACTION_DATE/i.test(firstLine) && /TRANSACTION_TYPE/i.test(firstLine);
+      if (esCSV_viejo || esCSV_nuevo || esCSV_doble) { _importMPcsv(lines, 'egreso'); return; }
+      if (esCSV_standard)                            { _importMPStandardLines(lines); return; }
+
+      const wb   = XLSX.read(ev.target.result, { type: 'array', codepage: 65001 });
+      const ws   = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      if (rows.length < 2) { toast('Archivo vacío', 'error'); return; }
+
+      const row0str      = rows[0].map(c => String(c).trim().toUpperCase()).join(',');
+      const headerRowIdx = rows.findIndex(r => r.some(c => String(c).trim().toUpperCase() === 'RELEASE_DATE'));
+      const isNewFormat  = row0str.includes('INITIAL_BALANCE') || headerRowIdx >= 0;
+
+      if (isNewFormat) {
+        const hIdx = headerRowIdx >= 0 ? headerRowIdx : 3;
+        const hMap = rows[hIdx].map(c => String(c).trim().toUpperCase());
+        const iDate = hMap.indexOf('RELEASE_DATE');
+        const iDesc = hMap.indexOf('TRANSACTION_TYPE');
+        const iRef  = hMap.indexOf('REFERENCE_ID');
+        const iAmt  = hMap.indexOf('TRANSACTION_NET_AMOUNT');
+        if (iDate < 0 || iAmt < 0) { toast('Formato no reconocido', 'error'); return; }
+
+        const parseArgAmt = s => parseFloat(String(s).trim().replace(/\./g, '').replace(',', '.'));
+        const parseDMY    = s => { const m = String(s).trim().match(/^(\d{2})-(\d{2})-(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
+        const norm        = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+        const existEg  = new Set(mpMovs.map(m => m.id));
+        const existIng = new Set(mpIngMovs.map(m => m.id));
+        let addedEg = 0, addedIng = 0, autoVinc = 0;
+
+        rows.slice(hIdx + 1).forEach(r => {
+          const rawAmt = r[iAmt];
+          if (rawAmt === '' || rawAmt === undefined) return;
+          const monto = parseArgAmt(rawAmt);
+          if (!isFinite(monto) || monto === 0) return;
+          const fecha = parseDMY(r[iDate]);
+          if (!fecha) return;
+          const desc  = String(r[iDesc] || '').trim();
+          const refId = iRef >= 0 ? String(r[iRef] || '').trim() : '';
+          const id    = refId ? `mp-ref-${refId}` : `mp-${fecha}-${Math.abs(monto)}`;
+
+          if (monto > 0) {
+            if (existIng.has(id)) return;
+            mpIngMovs.push({ id, fecha, monto, tipo: desc || 'Ingreso MP' });
+            addedIng++;
+          } else {
+            const montoAbs = Math.abs(monto);
+            if (existEg.has(id)) return;
+            const esInterna = /lay.o/i.test(desc) || /diego.*hernan/i.test(desc);
+            const mov = { id, fecha, monto: montoAbs, destino: desc, tipo: desc, ...(esInterna ? { esInterna: true } : {}) };
+            if (!esInterna) {
+              const titNorm = norm(desc);
+              const match = facturas.find(f => {
+                if (f.importeTotal <= 0) return false;
+                const prov = proveedores.find(p => p.id === f.proveedorId);
+                if (!prov) return false;
+                const provNorm = norm(prov.nombre);
+                const nombreMatch = titNorm.includes(provNorm) || provNorm.includes(titNorm) ||
+                  prov.nombre.toLowerCase().replace(/[^a-z0-9\s]/g,'').split(/\s+/)
+                    .filter(w => w.length > 3).some(w => titNorm.includes(w));
+                return nombreMatch && Math.round(f.importeTotal) === Math.round(montoAbs);
+              });
+              if (match) { mov.facturaIds = [match.id]; autoVinc++; }
+            }
+            mpMovs.push(mov);
+            addedEg++;
+          }
+        });
+
+        const added = addedEg + addedIng;
+        if (addedEg > 0) _irAlPeriodoImportado(mpMovs);
+        else if (addedIng > 0) _irAlPeriodoImportado(mpIngMovs);
+        _persistMP(); _persistMPIng(); renderContable();
+        const parts = [addedEg && `${addedEg} eg.`, addedIng && `${addedIng} ing.`].filter(Boolean).join(', ');
+        const extra = autoVinc ? ` · ${autoVinc} vinculados` : '';
+        toast(`${added} movimientos importados (${parts})${extra}`, added > 0 ? 'success' : 'info');
+        return;
+      }
+
+      // Old XLSX format (fecha/monto headers) — backward compat, treat as egresos
+      const headers = rows[0].map(h => String(h).trim());
+      const iF   = headers.findIndex(h => /fecha/i.test(h));
+      const iD   = headers.findIndex(h => /destino/i.test(h));
+      const iT   = headers.findIndex(h => /^tipo$/i.test(h));
+      const iM   = headers.findIndex(h => /^monto$/i.test(h));
+      const iCat = headers.findIndex(h => /categor/i.test(h));
+      if (iF < 0 || iM < 0) { toast('Formato no reconocido', 'error'); return; }
+
+      const serialToISO = s => { const n = typeof s === 'number' ? s : parseFloat(s); if (!isFinite(n)) return null; const d = new Date(Math.round((n - 25569) * 86400 * 1000)); return d.toISOString().slice(0, 10); };
+      const norm2 = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const existEg2 = new Set(mpMovs.map(m => m.id));
+      let added2 = 0, autoVinc2 = 0;
+
+      rows.slice(1).forEach((r, i) => {
+        const monto = parseFloat(r[iM]);
+        if (!isFinite(monto) || monto <= 0) return;
+        const fecha = serialToISO(r[iF]);
+        if (!fecha) return;
+        const destino = String(r[iD] || '').trim();
+        const tipoMov = String(r[iT] || '').trim();
+        const categoria = String(iCat >= 0 ? r[iCat] : '').trim();
+        const id = `mp-${fecha}-${monto}-${i}`;
+        if (existEg2.has(id)) return;
+        const esInterna = /transferencias a cuentas propias/i.test(categoria) || /lay.o/i.test(destino) || /diego.*hernan/i.test(destino);
+        const mov = { id, fecha, monto, destino, tipo: tipoMov, categoria, ...(esInterna ? { esInterna: true } : {}) };
+        if (!esInterna) {
+          const titNorm = norm2(destino);
+          const match = facturas.find(f => {
+            if (f.importeTotal <= 0) return false;
+            const prov = proveedores.find(p => p.id === f.proveedorId);
+            if (!prov) return false;
+            const provNorm = norm2(prov.nombre);
+            const nombreMatch = titNorm.includes(provNorm) || provNorm.includes(titNorm) ||
+              prov.nombre.toLowerCase().replace(/[^a-z0-9\s]/g,'').split(/\s+/)
+                .filter(w => w.length > 3).some(w => titNorm.includes(w));
+            return nombreMatch && Math.round(f.importeTotal) === Math.round(monto);
+          });
+          if (match) { mov.facturaIds = [match.id]; autoVinc2++; }
+        }
+        mpMovs.push(mov);
+        added2++;
+      });
+
+      if (added2 > 0) _irAlPeriodoImportado(mpMovs);
+      _persistMP(); renderContable();
+      const extra2 = autoVinc2 ? ` · ${autoVinc2} vinculados automáticamente` : '';
+      toast(`${added2} movimientos importados${extra2}`, added2 > 0 ? 'success' : 'info');
     } catch(err) { toast('Error: ' + err.message, 'error'); }
   };
   reader.readAsArrayBuffer(file);
