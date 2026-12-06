@@ -9284,19 +9284,35 @@ function _abrirVincularBoletaModal({ desc, fecha, monto, modalId, onSelect }) {
     const pn = norm(p.nombre||'');
     return descNorm.includes(pn) || (p.nombre||'').toLowerCase().replace(/[^a-z0-9\s]/g,'').split(/\s+/).filter(w=>w.length>3).some(w=>descNorm.includes(norm(w)));
   };
-  const mesRef = (fecha||'').slice(0, 7); // 'YYYY-MM'
+  const mesRef = (fecha||'').slice(0, 7); // 'YYYY-MM' de la transacción
+  // Período seleccionado en el filtro del Contable
+  const _selMes  = document.getElementById('contableMes')?.value;
+  const _selAnio = document.getElementById('contableAnio')?.value;
+  const mesSel   = (_selAnio && _selMes !== undefined && _selMes !== '')
+    ? `${_selAnio}-${String(parseInt(_selMes)+1).padStart(2,'0')}`
+    : mesRef;
+
   const facsOrdenadas = [...facturas]
     .filter(f => f.importeTotal > 0)
     .sort((a, b) => {
-      const aMes = (a.fecha||'').slice(0, 7) === mesRef ? 0 : 1;
-      const bMes = (b.fecha||'').slice(0, 7) === mesRef ? 0 : 1;
-      if (aMes !== bMes) return aMes - bMes;
+      // 1. No vinculadas primero
+      const aVinc = a.pagado ? 1 : 0;
+      const bVinc = b.pagado ? 1 : 0;
+      if (aVinc !== bVinc) return aVinc - bVinc;
+      // 2. Del período seleccionado primero
+      const aMesSel = (a.fecha||'').slice(0,7) === mesSel ? 0 : 1;
+      const bMesSel = (b.fecha||'').slice(0,7) === mesSel ? 0 : 1;
+      if (aMesSel !== bMesSel) return aMesSel - bMesSel;
+      // 3. Del mes de la transacción segundo
+      const aMesRef = (a.fecha||'').slice(0,7) === mesRef ? 0 : 1;
+      const bMesRef = (b.fecha||'').slice(0,7) === mesRef ? 0 : 1;
+      if (aMesRef !== bMesRef) return aMesRef - bMesRef;
+      // 4. Más cercano en monto
       const diffA = Math.abs(a.importeTotal - monto);
       const diffB = Math.abs(b.importeTotal - monto);
       if (diffA !== diffB) return diffA - diffB;
-      const da = Math.abs(new Date(a.fecha||0) - new Date(fecha||0));
-      const db = Math.abs(new Date(b.fecha||0) - new Date(fecha||0));
-      return da - db;
+      // 5. Más cercano en fecha
+      return Math.abs(new Date(a.fecha||0) - new Date(fecha||0)) - Math.abs(new Date(b.fecha||0) - new Date(fecha||0));
     });
 
   const selected = new Set();
