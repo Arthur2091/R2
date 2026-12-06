@@ -9293,26 +9293,14 @@ function _abrirVincularBoletaModal({ desc, fecha, monto, modalId, onSelect }) {
     : mesRef;
 
   const facsOrdenadas = [...facturas]
-    .filter(f => f.importeTotal > 0)
+    .filter(f => f.importeTotal > 0 && !f.pagado)
     .sort((a, b) => {
-      // 1. No vinculadas primero
-      const aVinc = a.pagado ? 1 : 0;
-      const bVinc = b.pagado ? 1 : 0;
-      if (aVinc !== bVinc) return aVinc - bVinc;
-      // 2. Del período seleccionado primero
+      // 1. Del período seleccionado primero
       const aMesSel = (a.fecha||'').slice(0,7) === mesSel ? 0 : 1;
       const bMesSel = (b.fecha||'').slice(0,7) === mesSel ? 0 : 1;
       if (aMesSel !== bMesSel) return aMesSel - bMesSel;
-      // 3. Del mes de la transacción segundo
-      const aMesRef = (a.fecha||'').slice(0,7) === mesRef ? 0 : 1;
-      const bMesRef = (b.fecha||'').slice(0,7) === mesRef ? 0 : 1;
-      if (aMesRef !== bMesRef) return aMesRef - bMesRef;
-      // 4. Más cercano en monto
-      const diffA = Math.abs(a.importeTotal - monto);
-      const diffB = Math.abs(b.importeTotal - monto);
-      if (diffA !== diffB) return diffA - diffB;
-      // 5. Más cercano en fecha
-      return Math.abs(new Date(a.fecha||0) - new Date(fecha||0)) - Math.abs(new Date(b.fecha||0) - new Date(fecha||0));
+      // 2. Por fecha descendente
+      return (b.fecha||'').localeCompare(a.fecha||'');
     });
 
   const selected = new Set();
