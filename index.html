@@ -1202,8 +1202,6 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
     <button class="btn btn-primary" onclick="verConsolidado()">Ver consolidado</button>
     <button class="btn btn-outline" onclick="abrirTableroProveedores()" style="font-weight:700">📊 Tablero</button>
     <div style="flex:1"></div>
-    <button id="btnGaliciaRevisar" class="btn btn-outline" style="display:none;color:#92400E;border-color:#92400E;font-weight:700" onclick="_irGaliciaRevisar()">🔍 Para revisar <span id="badgeGaliciaRevisar"></span></button>
-
     <!-- Dropdown Importación de datos -->
     <div style="position:relative" id="importDropdownWrap">
       <button class="btn btn-outline" onclick="_toggleImportDropdown()" style="font-weight:600">⬇ Importación de datos ▾</button>
@@ -1356,13 +1354,6 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
     <div id="secPYIngresosBody" class="contable-section-body" style="display:none"></div>
   </div>
 
-  <div class="contable-section" id="secGaliciaRevisar" style="display:none">
-    <div class="contable-section-header" onclick="toggleSection('secGaliciaRevisarBody')">
-      <h3>🔍 Galicia — Para revisar</h3>
-      <div class="section-total" id="totalGaliciaRevisar" style="color:#92400E"></div>
-    </div>
-    <div id="secGaliciaRevisarBody" class="contable-section-body" style="display:none"></div>
-  </div>
 
   <div class="contable-section" id="secFormaCobro">
     <div class="contable-section-header" onclick="toggleSection('secFormaCobroBody')">
@@ -6576,7 +6567,6 @@ let formaCobroMovs = [];
 let mpIngMovs      = [];
 let mpMovs       = [];
 let galiciaMovs        = [];
-let galiciaParaRevisar = [];
 let pedidosYaMovs      = [];
 let mpPersonalMovs     = [];
 let _sortMP     = { field: 'fecha', dir: -1 };
@@ -6633,13 +6623,6 @@ function _persistMPPersonal() {
   _db.collection('data').doc('contable_mp_personal').set({ items: mpPersonalMovs })
     .then(() => _syncChip('ok')).catch(e => { console.warn('write error: contable_mp_personal', e.message); _syncChip('error'); });
 }
-function _persistGalRevisar() {
-  if (_syncPaused) { _syncChip('paused'); return; }
-  if (!_fbLoaded) { _pendingWrites.add(_persistGalRevisar); _syncChip('syncing'); return; }
-  _syncChip('syncing');
-  _db.collection('data').doc('contable_gal_revisar').set({ items: galiciaParaRevisar })
-    .then(() => _syncChip('ok')).catch(e => { console.warn('write error: contable_gal_revisar', e.message); _syncChip('error'); });
-}
 function _persistBase() {
   if (_syncPaused) { _syncChip('paused'); return; }
   if (!_fbLoaded) { _pendingWrites.add(_persistBase); _syncChip('syncing'); return; }
@@ -6669,7 +6652,7 @@ function persistContable() {
   Promise.all(writes).then(() => _syncChip('ok')).catch(e => { console.warn('Firebase write error: contable', e.message); _syncChip('error'); });
 }
 function hydrateContable() {
-  ventas = []; sueldos = []; otrosEgresos = []; gastosFijos = []; mpMovs = []; mpIngMovs = []; galiciaMovs = []; galiciaParaRevisar = []; pedidosYaMovs = []; productosRubros = {..._RUBROS_DEFAULT};
+  ventas = []; sueldos = []; otrosEgresos = []; gastosFijos = []; mpMovs = []; mpIngMovs = []; galiciaMovs = []; pedidosYaMovs = []; productosRubros = {..._RUBROS_DEFAULT};
 }
 
 function initContableView() {
@@ -10317,79 +10300,6 @@ function _confirmarImportGalicia() {
   toast(`Galicia: ${parts.join(' · ')}`, 'success');
 }
 
-function renderGaliciaRevisar() {
-  const sec   = document.getElementById('secGaliciaRevisar');
-  const body  = document.getElementById('secGaliciaRevisarBody');
-  const total = document.getElementById('totalGaliciaRevisar');
-  if (!sec || !body) return;
-
-  const btn   = document.getElementById('btnGaliciaRevisar');
-  const badge = document.getElementById('badgeGaliciaRevisar');
-  if (!galiciaParaRevisar.length) {
-    sec.style.display = 'none';
-    if (btn) btn.style.display = 'none';
-    return;
-  }
-
-  sec.style.display = '';
-  const n = galiciaParaRevisar.length;
-  if (total) total.textContent = `${n} pendiente${n!==1?'s':''}`;
-  if (btn)   { btn.style.display = ''; }
-  if (badge) { badge.textContent = `(${n})`; }
-
-  const sorted = [...galiciaParaRevisar].sort((a,b) => (b.fecha||'').localeCompare(a.fecha||''));
-
-  let html = `<div style="display:flex;gap:8px;justify-content:flex-end;padding:8px 14px;border-bottom:1px solid var(--border)">
-    <button class="btn btn-outline btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="_descartarTodosGaliciaRevisar()">Descartar todos</button>
-  </div>`;
-
-  sorted.forEach(m => {
-    html += `<div style="display:flex;align-items:center;gap:8px;padding:9px 14px;border-bottom:1px solid var(--border);font-size:12px">
-      <div style="flex:1;min-width:0">
-        <div style="font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_h(m.descripcion||m.tipo)}</div>
-        <div style="color:var(--ink3);margin-top:2px">${m.fecha}</div>
-      </div>
-      <div style="font-family:var(--mono);font-weight:700;flex-shrink:0;color:${m.esIngreso?'#065F46':'var(--ink)'}">${m.esIngreso?'+ ':''}${pesos(m.monto)}</div>
-      <button class="btn btn-outline btn-sm" style="color:var(--accent);border-color:var(--accent);flex-shrink:0" onclick="_altaGaliciaRevisar('${m.id}')">Dar de alta</button>
-      <button class="btn btn-ghost btn-sm" style="color:var(--ink3);flex-shrink:0" onclick="_descartarGaliciaRevisar('${m.id}')">✕</button>
-    </div>`;
-  });
-
-  body.innerHTML = html;
-}
-
-function _irGaliciaRevisar() {
-  const sec = document.getElementById('secGaliciaRevisar');
-  if (!sec) return;
-  sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  const body = document.getElementById('secGaliciaRevisarBody');
-  if (body && body.style.display === 'none') toggleSection('secGaliciaRevisarBody');
-}
-
-function _altaGaliciaRevisar(id) {
-  const idx = galiciaParaRevisar.findIndex(m => m.id === id);
-  if (idx < 0) return;
-  galiciaMovs.push(galiciaParaRevisar.splice(idx, 1)[0]);
-  _persistGal(); _persistGalRevisar();
-  renderGaliciaRevisar(); renderContable();
-  toast('Movimiento dado de alta', 'success');
-}
-
-function _descartarGaliciaRevisar(id) {
-  galiciaParaRevisar = galiciaParaRevisar.filter(m => m.id !== id);
-  _persistGalRevisar();
-  renderGaliciaRevisar();
-  toast('Movimiento descartado', 'info');
-}
-
-function _descartarTodosGaliciaRevisar() {
-  if (!galiciaParaRevisar.length) return;
-  if (!confirm(`¿Descartar los ${galiciaParaRevisar.length} movimientos del historial?`)) return;
-  galiciaParaRevisar = [];
-  _persistGalRevisar();
-  renderGaliciaRevisar();
-  toast('Historial descartado', 'info');
-}
 
 // ── IMPORT REPORTE MP STANDARD (CSV oficial MP — ingresos + egresos) ──
 function _importMPStandardLines(lines) {
@@ -15218,9 +15128,6 @@ async function _fbLoad(retry = 0) {
             galiciaMovs.forEach(m => { if (m.facturaId && !m.facturaIds) { m.facturaIds = [m.facturaId]; delete m.facturaId; } });
             if (galiciaMovs.length !== d.items.length) _persistGal();
           }
-          break;
-        case 'contable_gal_revisar':
-          if (d.items?.length) galiciaParaRevisar = d.items;
           break;
         case 'contable_py':
           if (d.items?.length) pedidosYaMovs = d.items;
