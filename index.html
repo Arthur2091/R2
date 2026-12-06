@@ -8932,6 +8932,7 @@ function _vincularSueldoMP(mpId, sueldoId) {
   const m = mpMovs.find(x => x.id === mpId); if (!m) return;
   m.sueldoId = sueldoId;
   m.sueldoConcepto = concepto;
+  _autoGuardarCuitCvu(m.destino, sueldoId);
   _persistMP(); renderContable();
   toast('Vinculado a sueldo', 'success');
 }
@@ -9002,6 +9003,7 @@ function _vincularSueldoGal(galId, sueldoId) {
   const m = galiciaMovs.find(x => x.id === galId); if (!m) return;
   m.sueldoId = sueldoId;
   m.sueldoConcepto = concepto;
+  _autoGuardarCuitCvu(m.descripcion, sueldoId);
   _persistGal(); renderContable();
   toast('Vinculado a sueldo', 'success');
 }
@@ -9053,6 +9055,30 @@ function _matchEmpleadoPorMov(text, cuitNum) {
     if (byCvu) return byCvu;
   }
   return null;
+}
+
+function _autoGuardarCuitCvu(movDesc, sueldoId) {
+  const s = sueldos.find(x => x.id === sueldoId);
+  if (!s) return;
+  const text = String(movDesc || '');
+  let changed = false;
+
+  if (!s.cuit) {
+    const mCuit = text.match(/\b(\d{2}[-]?\d{8}[-]?\d{1})\b/);
+    if (mCuit) { s.cuit = mCuit[1]; changed = true; }
+  }
+  if (!s.cvu) {
+    const mCvu = text.match(/\b(\d{22})\b/);
+    if (mCvu) { s.cvu = mCvu[1]; changed = true; }
+  }
+
+  if (changed) {
+    sueldos.filter(x => x.empleado === s.empleado && x.id !== s.id).forEach(x => {
+      if (s.cuit && !x.cuit) x.cuit = s.cuit;
+      if (s.cvu  && !x.cvu)  x.cvu  = s.cvu;
+    });
+    _persistBase();
+  }
 }
 
 function _toggleEmpDetalle(safeId) {
@@ -12291,6 +12317,7 @@ function _vincularSueldoPY(pyId, sueldoId) {
   const m = pedidosYaMovs.find(x => x.id === pyId); if (!m) return;
   m.sueldoId = sueldoId;
   m.sueldoConcepto = concepto;
+  _autoGuardarCuitCvu(m.destino || m.descripcion, sueldoId);
   _persistPY(); renderContable();
   toast('Vinculado a sueldo', 'success');
 }
@@ -12550,6 +12577,7 @@ function _vincularSueldoPersonal(movId, sueldoId) {
   if (!m) return;
   m.sueldoId = sueldoId;
   m.sueldoConcepto = concepto;
+  _autoGuardarCuitCvu(m.desc, sueldoId);
   _persistMPPersonal();
   renderExtractos();
   if (typeof renderContable === 'function') renderContable();
