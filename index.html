@@ -8611,16 +8611,15 @@ function renderContable() {
   const totalPagado    = comprasPagadas + totalSueldos + totalOtros + pagadoFijos + totalMP + totalGal + totalPYEgr;
   const totalAdeudado  = comprasAdeudadas + adeudadoFijos;
   const totalEgresos   = totalPagado + totalAdeudado;
-  const totalIngresosConPY = totalIngresos + totalPYIng;
-  const resultado      = totalIngresosConPY - totalEgresos;
+  const resultado      = totalIngresos - totalEgresos;
   const resultClass    = resultado > 0 ? 'pos' : resultado < 0 ? 'neg' : 'zer';
   const resultColor    = resultado > 0 ? 'var(--accent)' : resultado < 0 ? 'var(--danger)' : 'var(--ink2)';
 
   document.getElementById('balanceGrid').innerHTML = `
     <div class="balance-card ingreso">
       <div class="label">Ingresos</div>
-      <div class="amount" style="color:var(--accent)">${pesos(totalIngresosConPY)}</div>
-      <div class="sub">${ventasPeriod.length} transacciones${totalPYIng ? ` · +${pesos(totalPYIng)} PY` : ''}</div>
+      <div class="amount" style="color:var(--accent)">${pesos(totalIngresos)}</div>
+      <div class="sub">${ventasPeriod.length} transacciones</div>
     </div>
     <div class="balance-card egreso">
       <div class="label">Egresos</div>
