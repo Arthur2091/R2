@@ -12545,11 +12545,12 @@ function _abrirVincularSueldoPersonal(movId) {
 }
 
 function _vincularSueldoPersonal(movId, sueldoId) {
+  const concepto = document.getElementById('vincularSueldoConcepto_personal')?.value || 'Sueldo';
   document.getElementById('vincularSueldoPersonalModal')?.remove();
   const m = mpPersonalMovs.find(x => x.id === movId);
   if (!m) return;
   m.sueldoId = sueldoId;
-  m.sueldoConcepto = document.getElementById('vincularSueldoConcepto_personal')?.value || 'Sueldo';
+  m.sueldoConcepto = concepto;
   _persistMPPersonal();
   renderExtractos();
   if (typeof renderContable === 'function') renderContable();
