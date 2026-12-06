@@ -863,6 +863,7 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
     <button class="nav-btn" data-view="viewRecetas">Recetas</button>
     <button class="nav-btn" data-view="viewContable" style="display:none">Contable</button>
     <button class="nav-btn" data-view="viewAuditoria" style="display:none">Auditoría</button>
+    <button class="nav-btn" data-view="viewExtractos" style="display:none">Extractos</button>
     <button class="nav-btn" data-view="viewProductos" style="display:none">Productos Vendidos</button>
     <button class="nav-btn" data-view="viewSeguridad" style="display:none">🔒 Seguridad</button>
   </nav>
@@ -1517,6 +1518,29 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
     <button class="btn btn-outline" onclick="renderAuditoria()">Actualizar</button>
   </div>
   <div id="auditoriaScreen"></div>
+</div>
+
+<!-- VIEW: Extractos — Cuenta Personal -->
+<div id="viewExtractos" class="view">
+  <div class="period-bar">
+    <select id="extMes">
+      <option value="">Todos los meses</option>
+      <option value="01">Enero</option><option value="02">Febrero</option>
+      <option value="03">Marzo</option><option value="04">Abril</option>
+      <option value="05">Mayo</option><option value="06">Junio</option>
+      <option value="07">Julio</option><option value="08">Agosto</option>
+      <option value="09">Septiembre</option><option value="10">Octubre</option>
+      <option value="11">Noviembre</option><option value="12">Diciembre</option>
+    </select>
+    <select id="extAnio"></select>
+    <button class="btn btn-outline" onclick="renderExtractos()">Actualizar</button>
+    <div style="flex:1"></div>
+    <label class="btn btn-outline" style="cursor:pointer;font-weight:600">
+      ⬇ Importar MP Personal
+      <input type="file" accept=".csv,.xlsx,.xls" style="display:none" onchange="importarMPPersonal(event)">
+    </label>
+  </div>
+  <div id="extScreen"></div>
 </div>
 
 <!-- VIEW: Productos Vendidos -->
@@ -2807,6 +2831,7 @@ function _onViewActivate(viewId) {
     viewARCAPendientes:  renderARCAPendientes,
     viewContable:    initContableView,
     viewAuditoria:   renderAuditoria,
+    viewExtractos:   renderExtractos,
     viewProductos:   renderProductos,
     viewRecetas:     renderRecetas,
     viewPrecios:     renderPrecios,
@@ -6553,6 +6578,7 @@ let mpMovs       = [];
 let galiciaMovs        = [];
 let galiciaParaRevisar = [];
 let pedidosYaMovs      = [];
+let mpPersonalMovs     = [];
 let _sortMP     = { field: 'fecha', dir: -1 };
 let _sortGal    = { field: 'fecha', dir: -1 };
 let _sortGalIng = { field: 'fecha', dir: -1 };
@@ -6599,6 +6625,13 @@ function _persistPY() {
   _syncChip('syncing');
   _db.collection('data').doc('contable_py').set({ items: pedidosYaMovs })
     .then(() => _syncChip('ok')).catch(e => { console.warn('write error: contable_py', e.message); _syncChip('error'); });
+}
+function _persistMPPersonal() {
+  if (_syncPaused) { _syncChip('paused'); return; }
+  if (!_fbLoaded) { _pendingWrites.add(_persistMPPersonal); _syncChip('syncing'); return; }
+  _syncChip('syncing');
+  _db.collection('data').doc('contable_mp_personal').set({ items: mpPersonalMovs })
+    .then(() => _syncChip('ok')).catch(e => { console.warn('write error: contable_mp_personal', e.message); _syncChip('error'); });
 }
 function _persistGalRevisar() {
   if (_syncPaused) { _syncChip('paused'); return; }
@@ -7988,7 +8021,7 @@ function renderContable() {
   });
   const totalSueldos = sueldosPeriod.reduce((s,x) => s + (x.monto || 0), 0);
 
-  const _transferPorSueldo = id => [...mpMovs, ...galiciaMovs, ...pedidosYaMovs]
+  const _transferPorSueldo = id => [...mpMovs, ...galiciaMovs, ...pedidosYaMovs, ...mpPersonalMovs]
     .filter(m => m.sueldoId === id)
     .reduce((s, m) => s + (m.monto || 0), 0);
 
@@ -7998,8 +8031,9 @@ function renderContable() {
     ...mpMovs.filter(m => m.sueldoId).map(m => ({...m, _src:'mp'})),
     ...galiciaMovs.filter(m => m.sueldoId).map(m => ({...m, _src:'gal'})),
     ...pedidosYaMovs.filter(m => m.sueldoId).map(m => ({...m, _src:'py'})),
+    ...mpPersonalMovs.filter(m => m.sueldoId).map(m => ({...m, _src:'personal'})),
   ];
-  const srcLabel = src => src==='mp' ? '💙 MP' : src==='gal' ? '🏦 Galicia' : '🟡 PY';
+  const srcLabel = src => src==='mp' ? '💙 MP' : src==='gal' ? '🏦 Galicia' : src==='py' ? '🟡 PY' : '👤 Personal';
 
   const _renderSueldoDetalle = s => {
     const txs = _allMovsVinc.filter(m => m.sueldoId === s.id).sort((a,b) => a.fecha.localeCompare(b.fecha));
@@ -12355,6 +12389,247 @@ function _renderPYRow(m) {
   </tr>`;
 }
 
+// ── EXTRACTOS — CUENTA PERSONAL ──────────────────────────────────
+
+function renderExtractos() {
+  const selMes  = document.getElementById('extMes');
+  const selAnio = document.getElementById('extAnio');
+  if (!selMes || !selAnio) return;
+
+  const years = new Set();
+  mpPersonalMovs.forEach(m => { if (m.fecha) years.add(m.fecha.slice(0, 4)); });
+  const sorted = [...years].sort((a, b) => b - a);
+  const prev = selAnio.value;
+  selAnio.innerHTML = `<option value="">Todos los años</option>` + sorted.map(y => `<option value="${y}">${y}</option>`).join('');
+  if (prev && sorted.includes(prev)) selAnio.value = prev;
+  if (!selAnio.value && sorted.length) selAnio.value = sorted[0];
+
+  const mes  = selMes.value;
+  const anio = selAnio.value;
+
+  const movsFiltrados = mpPersonalMovs.filter(m => {
+    if (anio && !(m.fecha || '').startsWith(anio)) return false;
+    if (mes  && (m.fecha || '').slice(5, 7) !== mes)  return false;
+    return true;
+  }).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+
+  const screen = document.getElementById('extScreen');
+  if (!screen) return;
+
+  if (!mpPersonalMovs.length) {
+    screen.innerHTML = `<div style="padding:48px;text-align:center;color:var(--ink3);font-size:14px">
+      Sin movimientos importados.<br><span style="font-size:12px">Importá tu extracto personal con el botón de arriba.</span>
+    </div>`;
+    return;
+  }
+
+  const totalEg  = movsFiltrados.filter(m => !m.esIngreso).reduce((s, m) => s + (m.monto || 0), 0);
+  const totalIng = movsFiltrados.filter(m =>  m.esIngreso).reduce((s, m) => s + (m.monto || 0), 0);
+  const vinculados = movsFiltrados.filter(m => m.sueldoId).length;
+
+  screen.innerHTML = `
+    <div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap">
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 18px;min-width:140px">
+        <div style="font-size:11px;color:var(--ink3);font-weight:600;text-transform:uppercase;letter-spacing:.04em">Egresos</div>
+        <div style="font-size:20px;font-weight:700;font-family:var(--mono);color:var(--danger)">${pesos(totalEg)}</div>
+      </div>
+      ${totalIng ? `<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 18px;min-width:140px">
+        <div style="font-size:11px;color:var(--ink3);font-weight:600;text-transform:uppercase;letter-spacing:.04em">Ingresos</div>
+        <div style="font-size:20px;font-weight:700;font-family:var(--mono);color:var(--accent)">${pesos(totalIng)}</div>
+      </div>` : ''}
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 18px;min-width:140px">
+        <div style="font-size:11px;color:var(--ink3);font-weight:600;text-transform:uppercase;letter-spacing:.04em">Al local</div>
+        <div style="font-size:20px;font-weight:700;font-family:var(--mono);color:var(--info)">${vinculados}</div>
+        <div style="font-size:11px;color:var(--ink3)">movimientos vinculados</div>
+      </div>
+    </div>
+
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden">
+      ${movsFiltrados.length === 0
+        ? `<div style="padding:32px;text-align:center;color:var(--ink3);font-size:13px">Sin movimientos en este período.</div>`
+        : movsFiltrados.map(m => _extRowHtml(m)).join('')
+      }
+    </div>`;
+}
+
+function _extRowHtml(m) {
+  const sueldo  = m.sueldoId ? sueldos.find(s => s.id === m.sueldoId) : null;
+  const concepto = m.sueldoConcepto || 'Sueldo';
+  const badge = sueldo
+    ? `<span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;font-weight:700">👤 ${_h(sueldo.empleado)} · ${concepto} ${sueldo.mes}</span>`
+    : `<button class="btn btn-ghost btn-sm" style="font-size:11px;color:var(--info)" onclick="_abrirVincularSueldoPersonal('${m.id}')">+ Vincular sueldo</button>`;
+  const desvBtn = sueldo
+    ? `<button class="btn btn-ghost btn-sm" style="font-size:11px;color:var(--ink3)" onclick="_desvincularPersonal('${m.id}')">✕</button>`
+    : '';
+  return `
+    <div style="padding:10px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <div style="min-width:0;flex:1">
+        <div style="font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_h(m.desc || '')}</div>
+        <div style="font-size:11px;color:var(--ink3);margin-top:2px">${m.fecha}${m.tipo ? ` · ${_h(m.tipo)}` : ''}</div>
+      </div>
+      <div style="font-family:var(--mono);font-weight:700;font-size:14px;flex-shrink:0;color:${m.esIngreso?'var(--accent)':'var(--ink)'}">
+        ${m.esIngreso ? '+' : '-'}${pesos(m.monto)}
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        ${badge}
+        ${desvBtn}
+        <button class="btn btn-ghost btn-sm" style="font-size:11px;color:var(--danger)" onclick="_borrarMPPersonalMov('${m.id}')">🗑</button>
+      </div>
+    </div>`;
+}
+
+function _borrarMPPersonalMov(id) {
+  mpPersonalMovs = mpPersonalMovs.filter(m => m.id !== id);
+  _persistMPPersonal();
+  renderExtractos();
+  if (typeof renderContable === 'function') renderContable();
+}
+
+function _desvincularPersonal(id) {
+  const m = mpPersonalMovs.find(x => x.id === id);
+  if (!m) return;
+  delete m.sueldoId;
+  delete m.sueldoConcepto;
+  _persistMPPersonal();
+  renderExtractos();
+  if (typeof renderContable === 'function') renderContable();
+}
+
+function _abrirVincularSueldoPersonal(movId) {
+  const m = mpPersonalMovs.find(x => x.id === movId);
+  if (!m) return;
+
+  const allSueldos = sueldos.slice().sort((a, b) => b.mes.localeCompare(a.mes));
+  const empMatch = _matchEmpleadoPorMov(m.desc || '', null);
+
+  const sueldosOrdenados = empMatch
+    ? [...allSueldos.filter(s => s.empleado === empMatch.empleado), ...allSueldos.filter(s => s.empleado !== empMatch.empleado)]
+    : allSueldos;
+
+  document.getElementById('vincularSueldoPersonalModal')?.remove();
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="overlay open" id="vincularSueldoPersonalModal" style="display:flex">
+      <div class="modal" style="max-width:520px">
+        <h2>Vincular a sueldo</h2>
+        <p class="modal-sub">${m.fecha} · ${pesos(m.monto)} · ${_h(m.desc || '')}</p>
+        <label style="font-size:12px;color:var(--ink2);display:block;margin:12px 0 4px">Concepto</label>
+        <select id="vincularSueldoConcepto_personal" class="input" style="margin-bottom:12px">
+          <option value="Sueldo">Sueldo</option>
+          <option value="Adelanto">Adelanto</option>
+          <option value="Aguinaldo">Aguinaldo</option>
+          <option value="Vacaciones">Vacaciones</option>
+          <option value="Otros">Otros</option>
+        </select>
+        <div style="max-height:320px;overflow-y:auto;border:1px solid var(--border);border-radius:8px">
+          ${sueldosOrdenados.length === 0
+            ? `<div style="padding:20px;text-align:center;color:var(--ink3)">Sin sueldos registrados.</div>`
+            : sueldosOrdenados.map(s => {
+                const isMatch = empMatch && s.empleado === empMatch.empleado;
+                return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);cursor:pointer;background:${isMatch?'#F0FDF4':'var(--surface)'}" onmouseenter="this.style.background='var(--surface2)'" onmouseleave="this.style.background='${isMatch?'#F0FDF4':'var(--surface)'}'" onclick="_vincularSueldoPersonal('${movId}','${s.id}')">
+                  <div>
+                    <span style="font-weight:600">${_h(s.empleado)}</span>
+                    ${isMatch ? `<span style="font-size:10px;background:#D1FAE5;color:#065F46;padding:1px 6px;border-radius:999px;margin-left:6px;font-weight:700">CVU/CUIT ✓</span>` : ''}
+                    <span style="font-size:12px;color:var(--ink2);margin-left:8px">${s.mes}</span>
+                  </div>
+                  <span style="font-family:var(--mono);font-weight:600">${pesos(s.monto)}</span>
+                </div>`;
+              }).join('')
+          }
+        </div>
+        <div class="modal-actions" style="margin-top:14px">
+          <button class="btn btn-outline" onclick="document.getElementById('vincularSueldoPersonalModal').remove()">Cancelar</button>
+        </div>
+      </div>
+    </div>`);
+  _makeDraggable(document.getElementById('vincularSueldoPersonalModal'));
+}
+
+function _vincularSueldoPersonal(movId, sueldoId) {
+  document.getElementById('vincularSueldoPersonalModal')?.remove();
+  const m = mpPersonalMovs.find(x => x.id === movId);
+  if (!m) return;
+  m.sueldoId = sueldoId;
+  m.sueldoConcepto = document.getElementById('vincularSueldoConcepto_personal')?.value || 'Sueldo';
+  _persistMPPersonal();
+  renderExtractos();
+  if (typeof renderContable === 'function') renderContable();
+  const s = sueldos.find(x => x.id === sueldoId);
+  toast(`Vinculado a ${s?.empleado || 'sueldo'}`, 'success');
+}
+
+function importarMPPersonal(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = '';
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const text = new TextDecoder('utf-8').decode(new Uint8Array(ev.target.result)).replace(/^﻿/, '');
+      const lines = text.split(/\r?\n/).filter(l => l.trim());
+      const firstLine = lines[0] || '';
+
+      // CSV estándar
+      if (/TRANSACTION_DATE/i.test(firstLine)) {
+        _importMPStandardLines(lines); return;
+      }
+
+      const wb   = XLSX.read(ev.target.result, { type: 'array', codepage: 65001 });
+      const ws   = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      if (rows.length < 2) { toast('Archivo vacío', 'error'); return; }
+
+      const row0str      = rows[0].map(c => String(c).trim().toUpperCase()).join(',');
+      const headerRowIdx = rows.findIndex(r => r.some(c => String(c).trim().toUpperCase() === 'RELEASE_DATE'));
+      const isNewFormat  = row0str.includes('INITIAL_BALANCE') || headerRowIdx >= 0;
+
+      if (isNewFormat) {
+        const hIdx = headerRowIdx >= 0 ? headerRowIdx : 3;
+        const hMap = rows[hIdx].map(c => String(c).trim().toUpperCase());
+        const iDate = hMap.indexOf('RELEASE_DATE');
+        const iDesc = hMap.indexOf('TRANSACTION_TYPE');
+        const iRef  = hMap.indexOf('REFERENCE_ID');
+        const iAmt  = hMap.indexOf('TRANSACTION_NET_AMOUNT');
+        if (iDate < 0 || iAmt < 0) { toast('Formato no reconocido', 'error'); return; }
+
+        const parseArgAmt = s => parseFloat(String(s).trim().replace(/\./g, '').replace(',', '.'));
+        const parseDMY    = s => { const m = String(s).trim().match(/^(\d{2})-(\d{2})-(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
+
+        const existing = new Set(mpPersonalMovs.map(m => m.id));
+        let added = 0;
+
+        rows.slice(hIdx + 1).forEach(r => {
+          const rawAmt = r[iAmt];
+          if (rawAmt === '' || rawAmt === undefined) return;
+          const monto = parseArgAmt(rawAmt);
+          if (!isFinite(monto) || monto === 0) return;
+          const fecha = parseDMY(r[iDate]);
+          if (!fecha) return;
+          const desc  = String(r[iDesc] || '').trim();
+          const refId = iRef >= 0 ? String(r[iRef] || '').trim() : '';
+          const id    = refId ? `mpp-ref-${refId}` : `mpp-${fecha}-${Math.abs(monto)}`;
+          if (existing.has(id)) return;
+          mpPersonalMovs.push({
+            id, fecha,
+            monto: Math.abs(monto),
+            desc,
+            tipo: desc,
+            esIngreso: monto > 0,
+          });
+          added++;
+        });
+
+        _persistMPPersonal();
+        renderExtractos();
+        toast(`${added} movimientos importados`, added > 0 ? 'success' : 'info');
+        return;
+      }
+
+      toast('Formato no reconocido. Usá el XLSX de MP.', 'error');
+    } catch(err) { toast('Error: ' + err.message, 'error'); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
 /* ── IMPORT INSUMOS DESDE EXCEL ─────────────────────────────────── */
 async function importarInsumosExcel(input) {
   const file = input.files[0];
@@ -14826,6 +15101,7 @@ function _sincronizarTodo() {
     _db.collection('data').doc('contable').set({ sueldos, otrosEgresos, gastosFijos, productosRubros }),
     _db.collection('data').doc('contable_mp').set({ items: mpMovs }),
     _db.collection('data').doc('contable_mp_ing').set({ items: mpIngMovs }),
+    _db.collection('data').doc('contable_mp_personal').set({ items: mpPersonalMovs }),
     _db.collection('data').doc('contable_gal').set({ items: galiciaMovs }),
     ...Object.entries(ventasPorMes).map(([mes, items]) =>
       _db.collection('data').doc(`contable_ventas_${mes}`).set({ items })
@@ -14920,6 +15196,9 @@ async function _fbLoad(retry = 0) {
           break;
         case 'contable_py':
           if (d.items?.length) pedidosYaMovs = d.items;
+          break;
+        case 'contable_mp_personal':
+          if (d.items?.length) mpPersonalMovs = d.items;
           break;
         case 'config':
           if (d.rubros?.length)  { _customRubros = d.rubros; localStorage.setItem('cons_rubros', JSON.stringify(_customRubros)); }
@@ -19674,7 +19953,7 @@ function _bootApp() {
 }
 
 const ADMIN_EMAILS = ['hernan.layno@gmail.com'];
-const ADMIN_ONLY_VIEWS = ['viewContable','viewAuditoria','viewProductos','viewUsuarios','viewSeguridad'];
+const ADMIN_ONLY_VIEWS = ['viewContable','viewAuditoria','viewExtractos','viewProductos','viewUsuarios','viewSeguridad'];
 const PERMS_DEFAULT_INICIAL = ['viewPedidos','viewProveedores'];
 let _userPermisos = null; // cache de permisos del usuario actual
 let _permsDefault = null; // cache de permisos por defecto (de Firestore)
