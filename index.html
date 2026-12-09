@@ -6755,16 +6755,32 @@ async function _drRenderFolder(folderId, folderName) {
 
     // Duplicadas al final con proveedor
     if (dups.length) {
+      const provOpts = proveedores
+        .slice().sort((a,b) => a.nombre.localeCompare(b.nombre,'es'))
+        .map(p => `<option value="${p.id}">${_h(p.nombre)}</option>`)
+        .join('');
       html += `<p style="font-size:11px;font-weight:600;color:#92400E;text-transform:uppercase;letter-spacing:.05em;margin:18px 0 6px">Ya cargadas — revisar (${dups.length})</p>`;
       html += dups.map(f => {
-        const provId   = provMap[f.name];
-        const prov     = provId ? proveedores.find(p => p.id === provId) : null;
-        const provNombre = prov ? prov.nombre : (provId ? 'Proveedor desconocido' : '—');
-        const icon     = f.mimeType === 'application/pdf' ? '📄' : '🖼';
-        return `<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px;opacity:.85">
+        const provId     = provMap[f.name];
+        const prov       = provId ? proveedores.find(p => p.id === provId) : null;
+        const icon       = f.mimeType === 'application/pdf' ? '📄' : '🖼';
+        const safeNombre = f.name.replace(/'/g, "\\'");
+        if (prov) {
+          return `<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px">
+            <span>${icon}</span>
+            <span style="flex:1;color:var(--ink2)">${_h(f.name)}</span>
+            <span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;white-space:nowrap">${_h(prov.nombre)}</span>
+            <button onclick="_drAsignarProv('${safeNombre}',this)" style="background:none;border:none;cursor:pointer;font-size:11px;color:var(--ink3);padding:2px 4px" title="Cambiar">✏</button>
+          </div>`;
+        }
+        return `<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px">
           <span>${icon}</span>
           <span style="flex:1;color:var(--ink2)">${_h(f.name)}</span>
-          <span style="font-size:11px;background:#FEF3C7;color:#92400E;padding:2px 8px;border-radius:999px;white-space:nowrap">${_h(provNombre)}</span>
+          <select onchange="_drGuardarProv('${safeNombre}',this.value,this)"
+            style="font-size:12px;border:1px solid var(--border);border-radius:6px;padding:2px 6px;background:var(--surface);color:var(--ink);max-width:160px">
+            <option value="">— asignar proveedor —</option>
+            ${provOpts}
+          </select>
         </div>`;
       }).join('');
     }
@@ -6818,6 +6834,36 @@ async function _drDescargarYProcesar(archivos) {
   // Ir a la vista de boletas y despachar
   _switchSub('compras', 'viewBoletas');
   setTimeout(() => _bDespachar(files), 300);
+}
+
+/* ── ASIGNAR PROVEEDOR A DUPLICADA ── */
+function _drGuardarProv(fileName, provId, selectEl) {
+  if (!provId) return;
+  const map = JSON.parse(localStorage.getItem('boletaArchivosProv') || '{}');
+  map[fileName] = provId;
+  localStorage.setItem('boletaArchivosProv', JSON.stringify(map));
+  const prov = proveedores.find(p => p.id === provId);
+  const row  = selectEl.closest('div');
+  row.innerHTML = `
+    <span>${row.querySelector('span').textContent}</span>
+    <span style="flex:1;color:var(--ink2)">${_h(fileName)}</span>
+    <span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;white-space:nowrap">${_h(prov?.nombre||'')}</span>
+    <button onclick="_drAsignarProv('${fileName.replace(/'/g,"\\'")}',this)" style="background:none;border:none;cursor:pointer;font-size:11px;color:var(--ink3);padding:2px 4px" title="Cambiar">✏</button>`;
+}
+
+function _drAsignarProv(fileName, btnEl) {
+  const prov = proveedores.slice().sort((a,b) => a.nombre.localeCompare(b.nombre,'es'));
+  const opts = prov.map(p => `<option value="${p.id}">${_h(p.nombre)}</option>`).join('');
+  const row  = btnEl.closest('div');
+  const icon = row.querySelector('span').textContent;
+  row.innerHTML = `
+    <span>${icon}</span>
+    <span style="flex:1;color:var(--ink2)">${_h(fileName)}</span>
+    <select onchange="_drGuardarProv('${fileName.replace(/'/g,"\\'")}',this.value,this)"
+      style="font-size:12px;border:1px solid var(--border);border-radius:6px;padding:2px 6px;background:var(--surface);color:var(--ink);max-width:160px">
+      <option value="">— asignar proveedor —</option>
+      ${opts}
+    </select>`;
 }
 
 /* ── CONFIG: GUARDAR CLIENT ID ── */
