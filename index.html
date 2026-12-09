@@ -2507,6 +2507,22 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
   </div>
 </div>
 
+<!-- MODAL: Unificar Insumo -->
+<div id="modalMergeInsumo" class="overlay">
+  <div class="modal" style="width:520px;max-height:85vh;display:flex;flex-direction:column;gap:0">
+    <h2 style="margin-bottom:4px">Unificar insumo</h2>
+    <p style="color:var(--ink3);font-size:13px;margin-bottom:16px">Fusionando: <strong id="mergeSourceNombre"></strong></p>
+    <label style="font-size:13px;font-weight:600;margin-bottom:6px;display:block">Buscar destino</label>
+    <input id="mergeTargetSearch" type="text" placeholder="Escribí el nombre del insumo destino…"
+      style="width:100%;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font:14px var(--font);outline:none;margin-bottom:12px"
+      oninput="_mergeSearch()">
+    <div id="mergeTargetList" style="overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:6px"></div>
+    <div class="modal-actions" style="margin-top:16px">
+      <button class="btn btn-outline" onclick="closeModal('modalMergeInsumo')">Cancelar</button>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL: Editar Boleta -->
 <div id="modalEditFactura" class="overlay">
   <div class="modal" style="max-width:540px;max-height:90vh;overflow-y:auto">
@@ -3659,6 +3675,7 @@ function _renderInsumosDetalle(provId) {
               <td class="mono" style="text-align:right;font-size:12px">${(() => { const pb = _precioPorBase(i); return pb ? `<strong>${fmt(pb.valor)}</strong><span style="color:var(--ink3);font-size:10px">${pb.unidad}</span>` : '—'; })()}</td>
               <td style="white-space:nowrap">
                 <button class="btn btn-ghost btn-sm" onclick="openEditModal('${i.id}')">Editar</button>
+                <button class="btn btn-ghost btn-sm" onclick="openMergeInsumo('${i.id}')">Unificar</button>
                 <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="deleteInsumo('${i.id}')">✕</button>
               </td>
             </tr>`).join('')}
@@ -3672,6 +3689,76 @@ function _renderInsumosDetalle(provId) {
       <span style="color:var(--ink3);font-size:13px">Insumos rankeados por frecuencia de pedido</span>
     </div>
     ${rowsHtml}`;
+}
+
+/* ── UNIFICAR INSUMOS ─────────────────────────────────────────── */
+let _mergeSourceId = null;
+
+function openMergeInsumo(insumoId) {
+  _mergeSourceId = insumoId;
+  const src = insumos.find(i => i.id === insumoId);
+  if (!src) return;
+  document.getElementById('mergeSourceNombre').textContent = src.nombre;
+  document.getElementById('mergeTargetSearch').value = '';
+  document.getElementById('mergeTargetList').innerHTML = '';
+  openModal('modalMergeInsumo');
+  document.getElementById('mergeTargetSearch').focus();
+}
+
+function _mergeSearch() {
+  const q   = document.getElementById('mergeTargetSearch').value.toLowerCase().trim();
+  const src = insumos.find(i => i.id === _mergeSourceId);
+  const list = document.getElementById('mergeTargetList');
+  if (!q) { list.innerHTML = ''; return; }
+  const matches = insumos
+    .filter(i => i.id !== _mergeSourceId && i.nombre.toLowerCase().includes(q))
+    .slice(0, 10);
+  if (!matches.length) { list.innerHTML = `<div style="padding:10px;color:var(--ink3);font-size:13px">Sin resultados</div>`; return; }
+  list.innerHTML = matches.map(i => `
+    <div onclick="confirmarMergeInsumo('${i.id}')"
+      style="padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px;border-radius:6px"
+      onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
+      <strong>${i.nombre}</strong>
+      <span style="color:var(--ink3);font-size:11px;margin-left:8px">${i.unidad||''}</span>
+    </div>`).join('');
+}
+
+function confirmarMergeInsumo(targetId) {
+  const src = insumos.find(i => i.id === _mergeSourceId);
+  const tgt = insumos.find(i => i.id === targetId);
+  if (!src || !tgt) return;
+  if (!confirm(`Unificar "${src.nombre}" → "${tgt.nombre}"?\nTodo lo del primero pasará al segundo y se eliminará.`)) return;
+
+  // Actualizar prov.items: apuntar al target
+  proveedores.forEach(p => {
+    (p.items || []).forEach(it => {
+      if (it.insumoId === _mergeSourceId) {
+        it.insumoId = targetId;
+        // Preservar nombreOriginal para que el matching futuro funcione
+        if (!it.nombreOriginal) it.nombreOriginal = it.nombreBoleta;
+      }
+    });
+  });
+
+  // Actualizar facturas.items
+  facturas.forEach(f => {
+    (f.items || []).forEach(it => { if (it.insumoId === _mergeSourceId) it.insumoId = targetId; });
+  });
+
+  // Actualizar precios
+  precios.forEach(p => { if (p.insumoId === _mergeSourceId) p.insumoId = targetId; });
+
+  // Pasar precio al target si no tiene
+  if (src.precioConIVA != null && tgt.precioConIVA == null) tgt.precioConIVA = src.precioConIVA;
+  if (!tgt.unidad && src.unidad) tgt.unidad = src.unidad;
+
+  // Eliminar source
+  insumos = insumos.filter(i => i.id !== _mergeSourceId);
+
+  persist();
+  closeModal('modalMergeInsumo');
+  toast(`"${src.nombre}" unificado en "${tgt.nombre}"`, 'success');
+  renderInsumos();
 }
 
 
@@ -5364,10 +5451,14 @@ function altaInsumosDesdeFacturas(provId, silent = false) {
 
   const todasLasFacturas = facturas.filter(f => f.proveedorId === provId);
 
+  // yaMapados: nombres ya vinculados (por nombreBoleta Y nombreOriginal) para no re-crear
   const yaMapados = new Set(
     (prov.items || [])
       .filter(it => it.insumoId && insumos.some(i => i.id === it.insumoId))
-      .map(it => norm(it.nombreBoleta || ''))
+      .flatMap(it => [
+        norm(it.nombreBoleta   || ''),
+        norm(it.nombreOriginal || ''),
+      ].filter(Boolean))
   );
 
   const todosLosNombres = [...new Set(
@@ -5400,7 +5491,14 @@ function altaInsumosDesdeFacturas(provId, silent = false) {
       ? { presQty: 1, presUnit: unidad || 'u', presUnitWeight: pesoPorU, presUnitWeightUnit: unidadPeso, unidad: unidadPeso }
       : {};
 
-    const exacto = insumos.find(i => norm(i.nombre) === norm(nombre));
+    // 1) Buscar insumo por nombre canónico
+    // 2) Buscar por nombreOriginal en el mapping del proveedor (respeta renombres del usuario)
+    const mappingExistente = (prov.items || []).find(it =>
+      it.insumoId && (norm(it.nombreOriginal || '') === norm(nombre) || norm(it.nombreBoleta || '') === norm(nombre))
+    );
+    const exacto = insumos.find(i => norm(i.nombre) === norm(nombre))
+      || (mappingExistente ? insumos.find(i => i.id === mappingExistente.insumoId) : null);
+
     let insumoId;
     if (exacto) {
       insumoId = exacto.id;
@@ -5419,8 +5517,12 @@ function altaInsumosDesdeFacturas(provId, silent = false) {
       });
     });
 
-    const existe = prov.items.some(it => norm(it.nombreBoleta) === norm(nombre));
-    if (!existe) prov.items.push({ id: crypto.randomUUID(), nombreBoleta: nombre, insumoId, unidad: '' });
+    const existe = prov.items.some(it => norm(it.nombreBoleta) === norm(nombre) || norm(it.nombreOriginal || '') === norm(nombre));
+    if (!existe) prov.items.push({ id: crypto.randomUUID(), nombreBoleta: limpiar(nombre), nombreOriginal: nombre, insumoId, unidad: '' });
+    else {
+      const it = prov.items.find(it => norm(it.nombreBoleta) === norm(nombre) || norm(it.nombreOriginal || '') === norm(nombre));
+      if (it) { it.insumoId = insumoId; if (!it.nombreOriginal) it.nombreOriginal = nombre; }
+    }
     else { const it = prov.items.find(it => norm(it.nombreBoleta) === norm(nombre)); if (it) it.insumoId = insumoId; }
   }
 
