@@ -6835,12 +6835,15 @@ async function _drRenderFolder(folderId, folderName) {
         const prov       = provId ? proveedores.find(p => p.id === provId) : null;
         const icon       = f.mimeType === 'application/pdf' ? '📄' : '🖼';
         const safeNombre = f.name.replace(/'/g, "\\'");
+        const reprocesarBtn = `<button onclick="_drReprocesar(${JSON.stringify({id:f.id,name:f.name,mimeType:f.mimeType}).replace(/'/g,"&#39;")})"
+          style="background:none;border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:11px;color:var(--info);padding:2px 8px;white-space:nowrap" title="Volver a cargar por si hubo un error">↺ re-procesar</button>`;
         if (prov) {
           return `<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px">
             <span>${icon}</span>
             <span style="flex:1;color:var(--ink2)">${_h(f.name)}</span>
             <span style="font-size:11px;background:#D1FAE5;color:#065F46;padding:2px 8px;border-radius:999px;white-space:nowrap">${_h(prov.nombre)}</span>
             <button onclick="_drAsignarProv('${safeNombre}',this)" style="background:none;border:none;cursor:pointer;font-size:11px;color:var(--ink3);padding:2px 4px" title="Cambiar">✏</button>
+            ${reprocesarBtn}
           </div>`;
         }
         return `<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px">
@@ -6851,6 +6854,7 @@ async function _drRenderFolder(folderId, folderName) {
             <option value="">— asignar proveedor —</option>
             ${provOpts}
           </select>
+          ${reprocesarBtn}
         </div>`;
       }).join('');
     }
@@ -6940,6 +6944,29 @@ async function _drDescargarYProcesar(archivos) {
   closeModal('modalDriveImport');
   _switchSub('compras', 'viewBoletas');
   setTimeout(() => _bDespachar(files), 300);
+}
+
+/* ── RE-PROCESAR YA CARGADA ── */
+async function _drReprocesar(arch) {
+  closeModal('modalDriveImport');
+  document.getElementById('driveModalBread').innerHTML = '';
+  openModal('modalDriveImport');
+  _drProgreso(0, 1, arch.name, 'Descargando…');
+  try {
+    const r = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${arch.id}?alt=media`,
+      { headers: { Authorization: `Bearer ${_drToken}` } }
+    );
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const blob = await r.blob();
+    _drProgreso(1, 1, arch.name, 'Abriendo extracción con IA…');
+    closeModal('modalDriveImport');
+    _switchSub('compras', 'viewBoletas');
+    setTimeout(() => _bDespachar([new File([blob], arch.name, { type: arch.mimeType })]), 300);
+  } catch(e) {
+    document.getElementById('driveModalContent').innerHTML =
+      `<p style="color:var(--danger);font-size:13px;padding:20px 0">Error: ${_h(e.message)}</p>`;
+  }
 }
 
 /* ── RESTAURAR DESCARTADA ── */
