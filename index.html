@@ -1102,6 +1102,7 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
       📷 Subir fotos
       <input id="boletaFoto" type="file" accept="image/*,.pdf,application/pdf" multiple style="display:none" onchange="onBoletaFoto(event)">
     </label>
+    <button class="btn btn-outline" onclick="openDriveImport()">📂 Desde Drive</button>
     <button id="btnExtraer" class="btn btn-primary" onclick="extraerBoleta()" disabled>✦ Extraer con IA</button>
     <button id="btnConfirmar" class="btn btn-primary" onclick="confirmarBoleta()" style="display:none;background:var(--info)">✓ Confirmar y guardar</button>
     <button id="btnDescartar" class="btn btn-outline" onclick="resetBoleta()" style="display:none;color:var(--danger);border-color:var(--danger)">✕ Descartar boleta</button>
@@ -2052,6 +2053,38 @@ body.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
     </select>
     <button class="btn btn-sm" style="background:var(--accent);color:#fff;white-space:nowrap" onclick="_asignarRubroSeleccion()">Asignar</button>
     <button class="btn btn-sm" style="background:rgba(255,255,255,.15);color:#fff" onclick="_toggleModoSeleccion()">Cancelar</button>
+  </div>
+</div>
+
+<!-- MODAL: Drive — Config Client ID -->
+<div id="modalDriveConfig" class="overlay">
+  <div class="modal" style="max-width:440px">
+    <h2>Conectar Google Drive</h2>
+    <p class="modal-sub">Configuración de una sola vez. Necesitás un Client ID de Google Cloud.</p>
+    <div class="field">
+      <label>OAuth2 Client ID</label>
+      <input id="driveClientIdInput" type="text" placeholder="xxxxxxx.apps.googleusercontent.com">
+      <span style="font-size:11px;color:var(--ink3)">
+        Crealo en <strong>console.cloud.google.com</strong> → APIs &amp; Services → Credentials → OAuth 2.0 Client ID (Web app).<br>
+        Habilitá: Drive API. En "Authorized JavaScript origins" agregá <code>https://arthur2091.github.io</code>.
+      </span>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="closeModal('modalDriveConfig')">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveDriveClientId()">Guardar y conectar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: Drive — Explorador de carpetas -->
+<div id="modalDriveImport" class="overlay">
+  <div class="modal" style="max-width:500px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+      <h2 style="margin:0">Importar desde Drive</h2>
+      <button onclick="closeModal('modalDriveImport')" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--ink3);line-height:1">×</button>
+    </div>
+    <div id="driveModalBread" style="font-size:12px;color:var(--ink2);margin-bottom:12px;min-height:18px"></div>
+    <div id="driveModalContent" style="max-height:420px;overflow-y:auto;min-height:60px"></div>
   </div>
 </div>
 
@@ -6576,6 +6609,211 @@ function eliminarFactura(facturaId, provId) {
 
 function renderBoletaHistorial() {}
 
+
+/* ── GOOGLE DRIVE IMPORT ─────────────────────────────────────────
+   Flujo:
+   1. Autenticar con Google (OAuth2 implicit, GIS)
+   2. Navegar carpetas de Drive
+   3. Detectar duplicados contra boletaArchivos
+   4. Descargar nuevas → _bDespachar() → pipeline de extracción IA
+   Requiere: client_id de Google Cloud con Drive API habilitada.
+──────────────────────────────────────────────────────────────── */
+
+let _drToken   = null;
+let _drExpiry  = 0;
+let _drClient  = null;
+let _drGisOk   = false;
+let _drFolder  = { id: 'root', name: 'Mi Drive', parents: [] }; // stack de navegación
+let _drFolderStack = [];
+
+function _cfgDrClientId() { return localStorage.getItem('cons_drive_client_id') || ''; }
+
+/* ── ENTRY POINT ── */
+function openDriveImport() {
+  if (!_cfgDrClientId()) { openModal('modalDriveConfig'); return; }
+  _drEnsureGis(_drAuthenticate);
+}
+
+/* ── GIS LOADER ── */
+function _drEnsureGis(cb) {
+  if (_drGisOk && window.google?.accounts) { cb(); return; }
+  if (!document.getElementById('_gisScript')) {
+    const s = document.createElement('script');
+    s.id  = '_gisScript';
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.onload = () => { _drGisOk = true; cb(); };
+    s.onerror = () => toast('No se pudo cargar Google Identity Services', 'error');
+    document.head.appendChild(s);
+  } else {
+    // ya en carga, esperar
+    const t = setInterval(() => {
+      if (window.google?.accounts) { clearInterval(t); _drGisOk = true; cb(); }
+    }, 150);
+  }
+}
+
+/* ── AUTENTICACIÓN ── */
+function _drAuthenticate() {
+  // Si el token sigue vigente, ir directo
+  if (_drToken && Date.now() < _drExpiry - 60000) { _drOpenModal(); return; }
+
+  _drClient = google.accounts.oauth2.initTokenClient({
+    client_id: _cfgDrClientId(),
+    scope: 'https://www.googleapis.com/auth/drive.readonly',
+    hint: 'info@arthu.com.ar',
+    callback: resp => {
+      if (resp.error) { toast('Error al autenticar con Google: ' + resp.error, 'error'); return; }
+      _drToken  = resp.access_token;
+      _drExpiry = Date.now() + (resp.expires_in * 1000);
+      _drOpenModal();
+    }
+  });
+  _drClient.requestAccessToken();
+}
+
+/* ── MODAL PRINCIPAL ── */
+function _drOpenModal() {
+  _drFolder      = { id: 'root', name: 'Mi Drive' };
+  _drFolderStack = [];
+  openModal('modalDriveImport');
+  _drRenderFolder('root', 'Mi Drive');
+}
+
+async function _drRenderFolder(folderId, folderName) {
+  const content = document.getElementById('driveModalContent');
+  const bread   = document.getElementById('driveModalBread');
+
+  // Breadcrumb
+  bread.innerHTML = [{ id: 'root', name: 'Mi Drive' }, ..._drFolderStack]
+    .map((f, i, arr) => i < arr.length - 1
+      ? `<span style="color:var(--info);cursor:pointer" onclick="_drNavTo('${f.id}','${_h(f.name)}',${i})">${_h(f.name)}</span> ›`
+      : `<span style="font-weight:600">${_h(f.name)}</span>`)
+    .join(' ');
+
+  content.innerHTML = '<p style="color:var(--ink3);font-size:13px;padding:20px 0;text-align:center">Cargando…</p>';
+
+  try {
+    const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+    const fields = encodeURIComponent('files(id,name,mimeType,size)');
+    const r = await fetch(
+      `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&pageSize=200&orderBy=name`,
+      { headers: { Authorization: `Bearer ${_drToken}` } }
+    );
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const data = await r.json();
+
+    const carpetas = (data.files || []).filter(f => f.mimeType === 'application/vnd.google-apps.folder');
+    const archivos = (data.files || []).filter(f =>
+      f.mimeType === 'application/pdf' || f.mimeType?.startsWith('image/')
+    );
+
+    if (!carpetas.length && !archivos.length) {
+      content.innerHTML = '<p style="color:var(--ink3);font-size:13px;padding:20px 0;text-align:center">Carpeta vacía o sin imágenes/PDFs.</p>';
+      return;
+    }
+
+    const ya   = JSON.parse(localStorage.getItem('boletaArchivos') || '[]');
+    const dups = archivos.filter(f => ya.includes(f.name));
+    const nw   = archivos.filter(f => !ya.includes(f.name));
+
+    let html = '';
+
+    // Carpetas
+    if (carpetas.length) {
+      html += carpetas.map(f => `
+        <div onclick="_drNavTo('${f.id}','${_h(f.name)}',-1)"
+          style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;cursor:pointer;background:var(--surface2);margin-bottom:6px;font-size:13px;font-weight:600">
+          📁 ${_h(f.name)}
+          <span style="margin-left:auto;color:var(--ink3);font-size:11px">›</span>
+        </div>`).join('');
+    }
+
+    // Archivos
+    if (archivos.length) {
+      if (dups.length) html += `
+        <div style="background:#FEF3C7;border:1px solid #FCD34D;border-radius:8px;padding:9px 13px;margin:8px 0;font-size:12px;color:#92400E">
+          ⚠ ${dups.length} ya cargada${dups.length>1?'s':''} — se van a omitir
+        </div>`;
+
+      html += archivos.map(f => {
+        const dup  = dups.some(d => d.id === f.id);
+        const icon = f.mimeType === 'application/pdf' ? '📄' : '🖼';
+        const kb   = f.size ? ` · ${Math.round(f.size/1024)} KB` : '';
+        return `<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px">
+          <span>${icon}</span>
+          <span style="flex:1;${dup?'color:var(--ink3)':''}">${_h(f.name)}</span>
+          <span style="font-size:11px;color:var(--ink3)">${kb}</span>
+          ${dup?`<span style="font-size:10px;background:#FEF3C7;color:#92400E;padding:2px 7px;border-radius:999px">dup</span>`:''}
+        </div>`;
+      }).join('');
+
+      html += `<div style="margin-top:14px;font-size:13px;color:var(--ink2)">${nw.length} nueva${nw.length!==1?'s':''} para procesar${dups.length?` · ${dups.length} omitida${dups.length>1?'s':''}`:''}</div>`;
+
+      if (nw.length) {
+        const payload = JSON.stringify(nw.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType })));
+        html += `<button class="btn btn-primary" style="width:100%;margin-top:12px"
+          onclick='_drDescargarYProcesar(${payload.replace(/'/g,"&#39;")})'>
+          ✦ Extraer con IA (${nw.length} archivo${nw.length>1?'s':''})
+        </button>`;
+      } else {
+        html += `<p style="text-align:center;color:var(--ink3);font-size:13px;margin-top:12px">Todos los archivos ya fueron procesados.</p>`;
+      }
+    }
+
+    content.innerHTML = html;
+
+  } catch(e) {
+    content.innerHTML = `<p style="color:var(--danger);font-size:13px;padding:20px 0">Error: ${_h(e.message)}</p>`;
+  }
+}
+
+function _drNavTo(folderId, folderName, stackIdx) {
+  if (stackIdx >= 0) {
+    // navegar hacia atrás hasta ese índice
+    _drFolderStack = _drFolderStack.slice(0, stackIdx);
+  } else {
+    // navegar hacia adentro
+    _drFolderStack.push({ id: folderId, name: folderName });
+  }
+  _drRenderFolder(folderId, folderName);
+}
+
+/* ── DESCARGA Y DESPACHO ── */
+async function _drDescargarYProcesar(archivos) {
+  closeModal('modalDriveImport');
+  toast(`Descargando ${archivos.length} archivo${archivos.length>1?'s':''}…`, 'info');
+
+  const files = [];
+  for (const arch of archivos) {
+    try {
+      const r = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${arch.id}?alt=media`,
+        { headers: { Authorization: `Bearer ${_drToken}` } }
+      );
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const blob = await r.blob();
+      files.push(new File([blob], arch.name, { type: arch.mimeType || 'application/octet-stream' }));
+    } catch(e) {
+      toast(`Error descargando "${arch.name}"`, 'error');
+    }
+  }
+
+  if (!files.length) return;
+
+  // Ir a la vista de boletas y despachar
+  _switchSub('compras', 'viewBoletas');
+  setTimeout(() => _bDespachar(files), 300);
+}
+
+/* ── CONFIG: GUARDAR CLIENT ID ── */
+function saveDriveClientId() {
+  const val = document.getElementById('driveClientIdInput').value.trim();
+  if (!val) { toast('Ingresá el Client ID', 'error'); return; }
+  localStorage.setItem('cons_drive_client_id', val);
+  closeModal('modalDriveConfig');
+  toast('Client ID guardado', 'success');
+  openDriveImport();
+}
 
 /* ── CONTABLE ───────────────────────────────────────────────────── */
 // Extra state
