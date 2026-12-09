@@ -6870,12 +6870,31 @@ function _drNavTo(folderId, folderName, stackIdx) {
 }
 
 /* ── DESCARGA Y DESPACHO ── */
+function _drProgreso(actual, total, nombre, estado) {
+  const content = document.getElementById('driveModalContent');
+  const pct = Math.round((actual / total) * 100);
+  content.innerHTML = `
+    <div style="padding:8px 0 20px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
+        <span style="font-size:13px;font-weight:600;color:var(--ink)">${estado}</span>
+        <span style="font-size:12px;color:var(--ink2)">${actual} / ${total}</span>
+      </div>
+      <div style="background:var(--surface2);border-radius:999px;height:8px;overflow:hidden;margin-bottom:10px">
+        <div style="height:100%;background:var(--info);border-radius:999px;width:${pct}%;transition:width .2s"></div>
+      </div>
+      <div style="font-size:12px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_h(nombre)}</div>
+    </div>`;
+}
+
 async function _drDescargarYProcesar(archivos) {
-  closeModal('modalDriveImport');
-  toast(`Descargando ${archivos.length} archivo${archivos.length>1?'s':''}…`, 'info');
+  // Cambiar el modal a modo progreso en lugar de cerrarlo
+  document.getElementById('driveModalBread').innerHTML = '';
+  _drProgreso(0, archivos.length, 'Iniciando…', 'Descargando desde Drive…');
 
   const files = [];
-  for (const arch of archivos) {
+  for (let i = 0; i < archivos.length; i++) {
+    const arch = archivos[i];
+    _drProgreso(i, archivos.length, arch.name, `Descargando ${i + 1} de ${archivos.length}…`);
     try {
       const r = await fetch(
         `https://www.googleapis.com/drive/v3/files/${arch.id}?alt=media`,
@@ -6889,9 +6908,11 @@ async function _drDescargarYProcesar(archivos) {
     }
   }
 
-  if (!files.length) return;
+  if (!files.length) { closeModal('modalDriveImport'); return; }
 
-  // Ir a la vista de boletas y despachar
+  _drProgreso(archivos.length, archivos.length, `${files.length} archivo${files.length>1?'s':''} listos`, `Abriendo extracción con IA…`);
+
+  closeModal('modalDriveImport');
   _switchSub('compras', 'viewBoletas');
   setTimeout(() => _bDespachar(files), 300);
 }
