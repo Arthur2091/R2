@@ -5788,6 +5788,7 @@ function saveEditFactura() {
 let _bImg64 = null, _bImgMime = null, _bFile = null;
 let _bItems = [], _bProvId = null, _bProvName = null;
 let _bQueue = [], _bQueueResolve = null;
+let _bDriveId = null; // ID del archivo en Drive si vino desde ahí
 
 function saveApiKey() {
   const key = document.getElementById('apikeyInput').value.trim();
@@ -5923,6 +5924,7 @@ async function _bProcesarCola(idx, ok, errs) {
 
 function _bCargar(file) {
   _bFile = file.name; _bImgMime = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'image/jpeg');
+  _bDriveId = (window._drFileIdMap || {})[file.name] || null;
   const isPdf = _bImgMime === 'application/pdf' || /\.pdf$/i.test(file.name);
   const reader = new FileReader();
   reader.onload = async ev => {
@@ -6594,6 +6596,17 @@ function confirmarBoleta() {
       localStorage.setItem('boletaArchivosProv', JSON.stringify(map));
     }
   }
+  if (_bDriveId && _bProvId && _drToken) {
+    const prov   = proveedores.find(p => p.id === _bProvId);
+    const ext    = (_bFile || '').split('.').pop() || 'pdf';
+    const nroStr = nroBoleta ? ` - ${nroBoleta}` : '';
+    const newName = `${prov?.nombre || 'Proveedor'}${nroStr}.${ext}`;
+    fetch(`https://www.googleapis.com/drive/v3/files/${_bDriveId}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${_drToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: newName }),
+    }).catch(() => {});
+  }
   resetBoleta();
 }
 
@@ -6657,7 +6670,7 @@ function descartarBoleta() {
 
 function resetBoleta() {
   _bImg64 = null; _bImgMime = null; _bFile = null;
-  _bItems = []; _bProvId = null; _bProvName = null;
+  _bItems = []; _bProvId = null; _bProvName = null; _bDriveId = null;
   document.getElementById('boletaNumero').value             = '';
   document.getElementById('boletaHora').textContent         = '—';
   document.getElementById('boletaImporteTotal').textContent = '—';
@@ -6732,7 +6745,7 @@ function _drAuthenticate() {
 
   _drClient = google.accounts.oauth2.initTokenClient({
     client_id: _cfgDrClientId(),
-    scope: 'https://www.googleapis.com/auth/drive.readonly',
+    scope: 'https://www.googleapis.com/auth/drive',
     hint: 'info@arthu.com.ar',
     callback: resp => {
       if (resp.error) { toast('Error al autenticar con Google: ' + resp.error, 'error'); return; }
@@ -6924,6 +6937,7 @@ async function _drDescargarYProcesar(archivos) {
   document.getElementById('driveModalBread').innerHTML = '';
   _drProgreso(0, archivos.length, 'Iniciando…', 'Descargando desde Drive…');
 
+  window._drFileIdMap = window._drFileIdMap || {};
   const files = [];
   for (let i = 0; i < archivos.length; i++) {
     const arch = archivos[i];
@@ -6935,7 +6949,9 @@ async function _drDescargarYProcesar(archivos) {
       );
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const blob = await r.blob();
-      files.push(new File([blob], arch.name, { type: arch.mimeType || 'application/octet-stream' }));
+      const file = new File([blob], arch.name, { type: arch.mimeType || 'application/octet-stream' });
+      window._drFileIdMap[arch.name] = arch.id;
+      files.push(file);
     } catch(e) {
       toast(`Error descargando "${arch.name}"`, 'error');
     }
@@ -6963,6 +6979,8 @@ async function _drReprocesar(archId) {
     );
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const blob = await r.blob();
+    window._drFileIdMap = window._drFileIdMap || {};
+    window._drFileIdMap[arch.name] = arch.id;
     _drProgreso(1, 1, arch.name, 'Abriendo extracción con IA…');
     closeModal('modalDriveImport');
     _switchSub('compras', 'viewBoletas');
