@@ -6825,6 +6825,10 @@ async function _drRenderFolder(folderId, folderName) {
 
     // Duplicadas al final con proveedor
     if (dups.length) {
+      // Registrar archivos por ID para que onclick pueda recuperarlos sin problemas de escaping
+      window._drArchCache = window._drArchCache || {};
+      dups.forEach(f => { window._drArchCache[f.id] = { id: f.id, name: f.name, mimeType: f.mimeType }; });
+
       const provOpts = proveedores
         .slice().sort((a,b) => a.nombre.localeCompare(b.nombre,'es'))
         .map(p => `<option value="${p.id}">${_h(p.nombre)}</option>`)
@@ -6835,7 +6839,7 @@ async function _drRenderFolder(folderId, folderName) {
         const prov       = provId ? proveedores.find(p => p.id === provId) : null;
         const icon       = f.mimeType === 'application/pdf' ? '📄' : '🖼';
         const safeNombre = f.name.replace(/'/g, "\\'");
-        const reprocesarBtn = `<button onclick="_drReprocesar(${JSON.stringify({id:f.id,name:f.name,mimeType:f.mimeType}).replace(/'/g,"&#39;")})"
+        const reprocesarBtn = `<button onclick="_drReprocesar('${f.id}')"
           style="background:none;border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:11px;color:var(--info);padding:2px 8px;white-space:nowrap" title="Volver a cargar por si hubo un error">↺ re-procesar</button>`;
         if (prov) {
           return `<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px">
@@ -6947,10 +6951,10 @@ async function _drDescargarYProcesar(archivos) {
 }
 
 /* ── RE-PROCESAR YA CARGADA ── */
-async function _drReprocesar(arch) {
-  closeModal('modalDriveImport');
+async function _drReprocesar(archId) {
+  const arch = (window._drArchCache || {})[archId];
+  if (!arch) { toast('No se encontró el archivo', 'error'); return; }
   document.getElementById('driveModalBread').innerHTML = '';
-  openModal('modalDriveImport');
   _drProgreso(0, 1, arch.name, 'Descargando…');
   try {
     const r = await fetch(
