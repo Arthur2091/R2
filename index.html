@@ -5523,7 +5523,6 @@ function altaInsumosDesdeFacturas(provId, silent = false) {
       const it = prov.items.find(it => norm(it.nombreBoleta) === norm(nombre) || norm(it.nombreOriginal || '') === norm(nombre));
       if (it) { it.insumoId = insumoId; if (!it.nombreOriginal) it.nombreOriginal = nombre; }
     }
-    else { const it = prov.items.find(it => norm(it.nombreBoleta) === norm(nombre)); if (it) it.insumoId = insumoId; }
   }
 
   if (!silent) {
