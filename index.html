@@ -3639,7 +3639,7 @@ function _renderInsumosDetalle(provId) {
   const prov = proveedores.find(p => p.id === provId);
   if (!prov) { window._insumosProvId = null; renderInsumos(); return; }
   const search = (document.getElementById('searchInsumos')?.value || '').toLowerCase().trim();
-  const ids = (prov.items || []).map(it => it.insumoId).filter(Boolean);
+  const ids = [...new Set((prov.items || []).map(it => it.insumoId).filter(Boolean))];
   let items = ids.map(id => insumos.find(i => i.id === id)).filter(Boolean);
   if (search) items = items.filter(i => i.nombre.toLowerCase().includes(search));
   const ranked = items
@@ -3729,14 +3729,19 @@ function confirmarMergeInsumo(targetId) {
   if (!src || !tgt) return;
   if (!confirm(`Unificar "${src.nombre}" → "${tgt.nombre}"?\nTodo lo del primero pasará al segundo y se eliminará.`)) return;
 
-  // Actualizar prov.items: apuntar al target
+  // Actualizar prov.items: apuntar al target y deduplicar
   proveedores.forEach(p => {
     (p.items || []).forEach(it => {
       if (it.insumoId === _mergeSourceId) {
         it.insumoId = targetId;
-        // Preservar nombreOriginal para que el matching futuro funcione
         if (!it.nombreOriginal) it.nombreOriginal = it.nombreBoleta;
       }
+    });
+    const seen = new Set();
+    p.items = (p.items || []).filter(it => {
+      if (!it.insumoId) return true;
+      if (seen.has(it.insumoId)) return false;
+      seen.add(it.insumoId); return true;
     });
   });
 
