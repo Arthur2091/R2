@@ -5360,12 +5360,21 @@ const _jaccard = (a, b) => {
 
 
 function buscarDuplicados() {
-  if (insumos.length < 2) { toast('No hay suficientes insumos para comparar', 'warn'); return; }
+  let pool = insumos;
+  const provId = window._insumosProvId;
+  if (provId) {
+    const prov = proveedores.find(p => p.id === provId);
+    if (prov) {
+      const ids = new Set((prov.items || []).map(it => it.insumoId).filter(Boolean));
+      pool = insumos.filter(i => ids.has(i.id));
+    }
+  }
+  if (pool.length < 2) { toast('No hay suficientes insumos para comparar', 'warn'); return; }
   _dupPares = [];
   const vistos = new Set();
-  for (let i = 0; i < insumos.length; i++) {
-    for (let j = i + 1; j < insumos.length; j++) {
-      const a = insumos[i], b = insumos[j];
+  for (let i = 0; i < pool.length; i++) {
+    for (let j = i + 1; j < pool.length; j++) {
+      const a = pool[i], b = pool[j];
       const key = [a.id, b.id].sort().join('|');
       if (vistos.has(key)) continue;
       vistos.add(key);
