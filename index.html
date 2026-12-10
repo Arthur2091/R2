@@ -3471,6 +3471,20 @@ function deleteInsumo(id) {
   toast('Insumo eliminado');
 }
 
+function _borrarInsumosProveedor(provId) {
+  const prov = proveedores.find(p => p.id === provId);
+  if (!prov) return;
+  const ids = new Set((prov.items || []).map(it => it.insumoId).filter(Boolean));
+  if (!ids.size) { toast('Este proveedor no tiene insumos', 'warn'); return; }
+  if (!confirm(`¿Dar de baja los ${ids.size} insumos de ${prov.nombre}?\nEsto elimina los insumos y su historial de precios.`)) return;
+  insumos = insumos.filter(i => !ids.has(i.id));
+  precios = precios.filter(p => !ids.has(p.insumoId));
+  prov.items = (prov.items || []).filter(it => !it.insumoId || !ids.has(it.insumoId));
+  persist();
+  renderInsumos();
+  toast(`${ids.size} insumos de ${prov.nombre} dados de baja`, 'success');
+}
+
 function limpiarSinProveedor() {
   const linked = new Set();
   proveedores.forEach(p => (p.items||[]).forEach(it => { if (it.insumoId) linked.add(it.insumoId); }));
@@ -3619,6 +3633,7 @@ function renderInsumos() {
       ${top3 ? `<div style="display:flex;flex-wrap:wrap;gap:4px;padding:6px 2px">${top3}</div>` : `<div style="font-size:12px;color:var(--ink3);padding:6px 2px">Sin actividad registrada</div>`}
       <div class="ped-card-actions">
         <button class="btn-wa" style="background:var(--surface2);color:var(--ink)" onclick="event.stopPropagation();window._insumosProvId='${p.id}';const si=document.getElementById('searchInsumos');if(si)si.value='';renderInsumos()">Ver insumos</button>
+        <button class="btn-wa" style="background:#FEE2E2;color:#991B1B" onclick="event.stopPropagation();_borrarInsumosProveedor('${p.id}')">Dar de baja todos</button>
       </div>
     </div>`;
   }).join('');
