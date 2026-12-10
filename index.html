@@ -3561,9 +3561,7 @@ function _toggleProvGroup(nombre) {
 }
 
 function _frecuenciaInsumo(insumoId) {
-  let count = 0;
-  facturas.forEach(f => (f.items || []).forEach(it => { if (it.insumoId === insumoId) count++; }));
-  return count;
+  return precios.filter(p => p.insumoId === insumoId).length;
 }
 
 function _insumosByProv() {
