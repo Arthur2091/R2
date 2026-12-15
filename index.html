@@ -7260,7 +7260,7 @@ function persistContable() {
     ventasPorMes[mes].push(v);
   });
   const writes = [
-    _db.collection('data').doc('contable').set({ sueldos, otrosEgresos, gastosFijos, productosRubros }),
+    _db.collection('data').doc('contable').set({ sueldos, otrosEgresos, gastosFijos, formaCobroMovs, productosRubros }),
     _db.collection('data').doc('contable_mp').set({ items: mpMovs }),
     _db.collection('data').doc('contable_gal').set({ items: galiciaMovs }),
     ...Object.entries(ventasPorMes).map(([mes, items]) =>
@@ -11101,24 +11101,28 @@ function importFormaCobro(e) {
       const iF = col('fecha'); const iEf = col('efectivo'); const iCc = col('cta_cte');
       const iTj = col('tarjetas'); const iTk = col('tickets'); const iCh = col('cheques');
       const iOt = col('otros'); const iTo = col('total'); const iVt = col('ventas'); const iPv = col('prom_vtas');
-      const existentes = new Set(formaCobroMovs.map(m => m.periodo));
-      let added = 0;
+      const MESES = { ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,oct:10,nov:11,dic:12 };
+      const parsed = [];
       rows.slice(hdrIdx + 1).forEach(r => {
         const fechaRaw = String(r[iF] || '').trim();
         if (!fechaRaw) return;
         const match = fechaRaw.match(/(\w+)\s+(\d{4})/);
         if (!match) return;
-        const MESES = { ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,oct:10,nov:11,dic:12 };
         const mesNum = MESES[match[1].slice(0,3).toLowerCase()];
         if (!mesNum) return;
-        const periodo = `${match[2]}-${String(mesNum).padStart(2,'0')}`;
-        if (existentes.has(periodo)) return;
-        formaCobroMovs.push({
-          id: crypto.randomUUID(), periodo,
+        parsed.push({
+          periodo: `${match[2]}-${String(mesNum).padStart(2,'0')}`,
           efectivo: Number(r[iEf])||0, cta_cte: Number(r[iCc])||0, tarjetas: Number(r[iTj])||0,
           tickets: Number(r[iTk])||0, cheques: Number(r[iCh])||0, otros: Number(r[iOt])||0,
           total: Number(r[iTo])||0, ventas: Number(r[iVt])||0, promVtas: Number(r[iPv])||0
         });
+      });
+      if (!parsed.length) { toast('No hay períodos válidos en el archivo', 'info'); return; }
+      const periodosEnArchivo = new Set(parsed.map(r => r.periodo));
+      formaCobroMovs = formaCobroMovs.filter(m => !periodosEnArchivo.has(m.periodo));
+      let added = 0;
+      parsed.forEach(r => {
+        formaCobroMovs.push({ id: crypto.randomUUID(), ...r });
         added++;
       });
       if (!added) { toast('No hay períodos nuevos para importar', 'info'); return; }
